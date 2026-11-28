@@ -225,6 +225,7 @@ Device results of the engine switch:
 | iPhone 14 Pro Max | A16 | 16.3.1 | Dopamine, rootless, Burrow's loader and engine | 0.0.0~dev.81 | `burrowctl loaded SpringBoard` after a respring: Burrow's engine mapped, with the ten tweaks, eight of which link the engine. Before the respring it showed no engine: the package had been reinstalled while SpringBoard ran, and a replaced file has no path left in the process, which `loaded` now explains |
 | iPhone 14 Pro Max | A16 | 16.3.1 | Dopamine, rootless, Burrow's loader and engine | 0.0.0~dev.81 | Settings ran with Burrow's engine and PreferenceLoader, and showed the tweaks' settings; MessageDateTime worked in Messages |
 | iPhone 14 Pro Max | A16 | 16.3.1 | Dopamine, rootless, Burrow's loader and engine | 0.0.0~dev.82 | `burrow-tests`: every suite passed for arm64 and arm64e (loader 33, Safe Mode 171) |
+| iPhone XS Max | A12 | 18.1.1 | RootHide Dopamine, Burrow's loader | 0.0.0~dev.126 | `burrowctl check`: 7 tweaks; 4 of them import 4 symbols from the engine, and Burrow's engine has all four. `sudo burrowctl engine burrow` and a respring: `burrowctl loaded SpringBoard` showed Burrow's loader and engine, with Choicy, CepheiSpringBoard, ChoicySB and EasySwipe, and EasySwipe worked. The 15 minute trial ended without the guard going back |
 
 Device results of the switch:
 
