@@ -20,8 +20,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - run: make test-relocation
-      - run: make test-relocation BUILD=build/sanitized SANITIZE=1
+      - run: make test-relocation test-jbroot
+      - run: make test-relocation test-jbroot BUILD=build/sanitized SANITIZE=1
 
   linux-arm64:
     name: Linux arm64 (${{ matrix.name }})
@@ -94,9 +94,41 @@ jobs:
             dpkg-deb --contents "$deb"
           done
           # The Burrow package carries the chip check as its preinst.
-          dpkg-deb --ctrl-tarfile build/packages/com.nexusjb.burrow_*.deb | tar -tf - | grep -Eq '^(\./)?preinst$'
+          for deb in build/packages/com.nexusjb.burrow_*.deb; do
+            dpkg-deb --ctrl-tarfile "$deb" | tar -tf - | grep -Eq '^(\./)?preinst$'
+          done
+          # RootHide's package: files in the hidden root, which its tools
+          # and launchctl see as /, so nothing under /var/jb.
+          roothide=$(ls build/packages/com.nexusjb.burrow_*_iphoneos-arm64e.deb)
+          if dpkg-deb --contents "$roothide" | grep -q '/var/jb'; then
+            echo "The RootHide package has files under /var/jb" >&2
+            exit 1
+          fi
+          mkdir -p build/roothide-package
+          dpkg-deb -R "$roothide" build/roothide-package
+          for script in preinst postinst prerm postrm; do
+            head -n 1 "build/roothide-package/DEBIAN/$script" | grep -qx '#!/bin/sh'
+          done
+          if grep -rq '/var/jb' build/roothide-package/DEBIAN build/roothide-package/Library; then
+            echo "The RootHide package's scripts name /var/jb" >&2
+            exit 1
+          fi
+          grep -q '<string>/usr/libexec/burrow/burrowd</string>' \
+            build/roothide-package/Library/LaunchDaemons/com.nexusjb.burrowd.plist
+          lipo -info build/ios-universal-roothide/*
           sh tests/preinst_tests.sh
           ldid -e build/ios/arm64e/hook-tests
+          # Out of RootHide's sandbox, which keeps programs from the crash
+          # reports and /tmp.
+          for binary in build/ios-universal/burrowd build/ios-universal/burrowctl \
+              build/ios-universal-roothide/burrowd build/ios-universal-roothide/burrowctl \
+              build/ios/arm64e/loader/loader-tests build/ios/arm64e/loader/safemode-tests; do
+            ldid -e "$binary" | grep -q com.apple.private.security.no-sandbox
+          done
+          # RootHide's hidden root: burrowd and burrowctl make links in it.
+          for binary in build/ios-universal-roothide/burrowd build/ios-universal-roothide/burrowctl; do
+            ldid -e "$binary" | grep -q com.apple.private.security.storage.AppBundles
+          done
           lipo -info build/ios/arm64/hook-tests build/ios/arm64e/hook-tests build/ios/BurrowSampleTweak.dylib
           otool -L build/ios/BurrowSampleTweak.dylib
           otool -l build/ios/BurrowSampleTweak.dylib | grep -A2 LC_RPATH

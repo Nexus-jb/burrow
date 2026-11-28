@@ -138,7 +138,9 @@ and later the tweak's developer can see what happened. Each entry holds:
 - the date, the process and its bundle identifier;
 - the tweak to blame, if any, and every tweak that was loaded;
 - for each of those tweaks, the package that installed it and its version,
-  from the dpkg database (`/var/jb/var/lib/dpkg` on a rootless jailbreak);
+  from the dpkg database (`/var/jb/var/lib/dpkg` on a rootless jailbreak,
+  `var/lib/dpkg` in the hidden root on RootHide, whose lists name files
+  from that root);
 - the same one-line reason Safe Mode uses;
 - the system version and the device model;
 - a copy of the crash report, because the system deletes old ones.
@@ -165,6 +167,12 @@ The Burrow package runs `burrowd`, a launch daemon. It watches
 `/var/mobile/Library/Logs/CrashReporter`, where the system writes the crash
 reports of every process, root's included, and hands every new report to
 the crash log. On its first start it reads the reports already there.
+On RootHide, a program without the entitlements
+`com.apple.private.security.no-container` and
+`com.apple.private.security.no-sandbox` runs in a sandbox that keeps it
+from that directory, root's included, so `burrowd` and `burrowctl` carry
+them (`daemon/burrowd.entitlements`). `burrowctl status` tells a directory
+that is missing from one that `burrowd` may not read.
 
 Safe Mode acts only once Burrow's loader is the one loading tweaks: before
 that, turning a tweak off in Burrow's settings would change nothing. It
@@ -221,7 +229,8 @@ burrowctl loader burrow|ellekit
                        (root only)
 ```
 
-The state lives in `/var/jb/var/lib/burrow`: `crashes/` for the crash log,
+The state lives in `/var/jb/var/lib/burrow` (on RootHide, `var/lib/burrow`
+in its hidden root): `crashes/` for the crash log,
 `safe-mode.plist` for Safe Mode, and `burrowd.plist` for what burrowd has
 read.
 
@@ -256,6 +265,7 @@ Device results:
 | iPhone 14 Pro Max | A16 (arm64 and arm64e tests) | 16.3.1 | Dopamine, rootless | 0.0.0~dev.39 | All 63 checks passed for both architectures, with real crash reports from iOS |
 | iPhone 14 Pro Max | A16 (arm64 and arm64e tests) | 16.3.1 | Dopamine, rootless | 0.0.0~dev.42 | All 94 checks passed for both architectures; the crash log named each crashing tweak and its package from the device's dpkg database |
 | iPhone 14 Pro Max | A16 | 16.3.1 | Dopamine, rootless, ElleKit loading tweaks | 0.0.0~dev.48 | burrowd read the device's 123 crash reports; `burrow-tests probe` crashed the probe through ElleKit, and burrowd logged the crash within seconds, blaming the probe tweak and naming its package |
+| iPhone XS Max | A12 (arm64 and arm64e tests) | 18.1.1 | RootHide Dopamine, ElleKit loading tweaks | 0.0.0~dev.125 | All 295 checks passed for both architectures, with real crash reports and the switch tests through RootHide's dpkg-divert. `burrow-tests probe`: burrowd logged the crash, blaming the probe tweak and naming its package. Until dev.123, burrowd and the tests ran in RootHide's sandbox and could not read the crash reports |
 
 `burrow-tests probe` checks burrowd itself on a device with the Burrow
 package installed. The test package puts the tweak `BurrowCrashProbe` in the

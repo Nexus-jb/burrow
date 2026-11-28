@@ -5,9 +5,10 @@ each tweak in the tweak directory whose filter matches that process, unless
 the user has turned the tweak off there. The source is `src/loader.c`.
 
 On a rootless jailbreak the tweak directory is `/var/jb/usr/lib/TweakInject`
-and the loader settings are `/var/jb/etc/burrow/loader.plist`. The loader is
-built and tested here; it replaces the jailbreak's own tweak loader in a
-later step of the work plan, together with Safe Mode.
+and the loader settings are `/var/jb/etc/burrow/loader.plist`. On RootHide
+they are the same paths in its hidden root (see [RootHide](#roothide)).
+`burrowctl loader burrow` makes it the jailbreak's tweak loader, as
+[Switching from ElleKit's loader](#switching-from-ellekits-loader) explains.
 
 ## Filters
 
@@ -130,6 +131,44 @@ before the loader only if the process loaded it first.
 A process with no tweaks in the tweak directory costs one directory read:
 the loader returns before it reads any property list.
 
+## RootHide
+
+RootHide keeps the jailbreak's files in a hidden directory with a random
+name, `/var/containers/Bundle/Application/.jbroot-<random>`, and has no
+`/var/jb`. Its jailbreak opens `usr/lib/TweakLoader.dylib` in that directory
+in every new process, as a rootless Dopamine opens `/var/jb/usr/lib/TweakLoader.dylib`.
+
+The RootHide package (`iphoneos-arm64e`) has the same files as the rootless
+one, built with `BURROW_ROOTHIDE`:
+
+- The loader, burrowd and burrowctl find the hidden root from where they
+  are: the path of their own file, up to the directory named `.jbroot-`,
+  first as the system opened it and then with its links followed
+  (`src/jbroot.c`). Outside such a directory the loader loads nothing, and
+  burrowd and burrowctl stop with a message.
+- RootHide's own tools, dpkg-divert, launchctl and the shell among them,
+  see the hidden root as `/`. The package's scripts, its launch daemon and
+  the paths burrowctl gives dpkg-divert therefore start at the hidden root,
+  and dpkg's file lists name files from it, which Safe Mode reads with the
+  hidden root put in front.
+- The links that switch the loader and the engine are relative, such as
+  `usr/lib/TweakLoader.dylib` to `burrow/BurrowLoader.dylib`, so that they
+  do not name the hidden root.
+- The hidden root is under `/var/containers/Bundle/Application`, where
+  iOS lets no program make a link without the entitlement
+  `com.apple.private.security.storage.AppBundles`, root's included, so
+  `burrowd` and `burrowctl` carry it, as RootHide's own tools do.
+
+The tests run the RootHide loader in a stand-in hidden root, and the switch
+and the package index on a copy of one. The `burrow-tests` package for
+RootHide hands the test programs real paths through RootHide's `jbroot`
+command, and hands dpkg-divert the copy's paths under `/rootfs`, where
+RootHide's tools see the rest of the file system. On iOS 18.1.1 with
+RootHide, the system mapped no code from `/tmp`, where the stand-in root
+is; there the loader tests report those checks as skipped. The macOS tests
+in CI run them, and the device check is Burrow's loader in the real hidden
+root.
+
 ## Switching from ElleKit's loader
 
 On a jailbreak that uses ElleKit, the Burrow package installs the loader
@@ -140,7 +179,8 @@ switches:
   `/var/jb/usr/lib/TweakLoader.dylib` aside to
   `/var/jb/usr/lib/TweakLoader.ellekit.dylib`, so that an ElleKit update
   does not put its loader back, and the path becomes a link to
-  `/var/jb/usr/lib/burrow/BurrowLoader.dylib`. The jailbreak loads it into
+  `/var/jb/usr/lib/burrow/BurrowLoader.dylib` (on RootHide, the same files
+  in its hidden root and a relative link). The jailbreak loads it into
   every new process. ElleKit stays the hooking engine.
 - It needs burrowd running, and starts a 15 minute trial.
 
@@ -193,6 +233,7 @@ Device results of the switch:
 | iPhone 14 Pro Max | A16 | 16.3.1 | Dopamine, rootless, ElleKit | 0.0.0~dev.54 | SpringBoard crashed in the Objective-C runtime while Burrow's loader opened a tweak; the guard went back to ElleKit's loader within seconds. The likely cause: a tweak built with the old arm64e ABI, which ElleKit's loader opens the OldABI shim for |
 | iPhone 14 Pro Max | A16 | 16.3.1 | Dopamine, rootless, ElleKit | 0.0.0~dev.68 | After the loader opened the shim like ElleKit's and that tweak was rebuilt with the current ABI, SpringBoard ran with Burrow's loader, with the ten tweaks ElleKit's loader loads into it |
 | iPhone 14 Pro Max | A16 | 16.3.1 | Dopamine, rootless, Burrow's loader | 0.0.0~dev.72 | `burrow-tests probe`: Safe Mode turned the probe tweak off in the probe and `burrowctl enable` turned it back on, but the guard also went back to ElleKit's loader, since the crash had Burrow's loader on the stack. The guard now leaves crashes with a tweak to blame to Safe Mode |
+| iPhone XS Max | A12 | 18.1.1 | RootHide Dopamine, ElleKit | 0.0.0~dev.126 | `sudo burrowctl loader burrow` and a respring: SpringBoard ran with Burrow's loader and the four tweaks Choicy, CepheiSpringBoard, ChoicySB and EasySwipe, a rootless tweak converted by RootHide Patcher with its compatibility layer, and EasySwipe worked. The 15 minute trial ended without the guard going back, and Safe Mode turned nothing off. With 0.0.0~dev.125, burrowctl could not make the link in the hidden root and put ElleKit's loader back |
 
 ## Testing
 
@@ -224,3 +265,4 @@ Device results (the 26 checks of 0.0.0~dev.48 ran on CI only):
 | ------ | ---- | --- | --------- | ----- | ------ |
 | iPhone 14 Pro Max | A16 (arm64 and arm64e tests) | 16.3.1 | Dopamine, rootless | 0.0.0~dev.31 | All 20 loader checks passed for both architectures, with every other suite |
 | iPhone 14 Pro Max | A16 (arm64 and arm64e tests) | 16.3.1 | Dopamine, rootless, Burrow's loader as the tweak loader | 0.0.0~dev.70 | 29 of 33 loader checks passed for both architectures. The four safe mode cases failed because Dopamine removed the variables before the target started; the tests now have the target set them itself |
+| iPhone XS Max | A12 (arm64 and arm64e tests) | 18.1.1 | RootHide Dopamine, ElleKit | 0.0.0~dev.125 | 34 loader checks passed for both architectures; the 3 in a stand-in hidden root were skipped, since the system mapped no code from `/tmp`. The substrate checks passed with the sample tweak given Burrow's framework, and every other suite passed |
