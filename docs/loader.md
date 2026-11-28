@@ -233,6 +233,7 @@ Device results of the switch:
 | iPhone 14 Pro Max | A16 | 16.3.1 | Dopamine, rootless, ElleKit | 0.0.0~dev.54 | SpringBoard crashed in the Objective-C runtime while Burrow's loader opened a tweak; the guard went back to ElleKit's loader within seconds. The likely cause: a tweak built with the old arm64e ABI, which ElleKit's loader opens the OldABI shim for |
 | iPhone 14 Pro Max | A16 | 16.3.1 | Dopamine, rootless, ElleKit | 0.0.0~dev.68 | After the loader opened the shim like ElleKit's and that tweak was rebuilt with the current ABI, SpringBoard ran with Burrow's loader, with the ten tweaks ElleKit's loader loads into it |
 | iPhone 14 Pro Max | A16 | 16.3.1 | Dopamine, rootless, Burrow's loader | 0.0.0~dev.72 | `burrow-tests probe`: Safe Mode turned the probe tweak off in the probe and `burrowctl enable` turned it back on, but the guard also went back to ElleKit's loader, since the crash had Burrow's loader on the stack. The guard now leaves crashes with a tweak to blame to Safe Mode |
+| iPhone XS Max | A12 | 18.1.1 | RootHide Dopamine, ElleKit | 0.0.0~dev.126 | `sudo burrowctl loader burrow` and a respring: SpringBoard ran with Burrow's loader and the four tweaks Choicy, CepheiSpringBoard, ChoicySB and EasySwipe, a rootless tweak converted by RootHide Patcher with its compatibility layer, and EasySwipe worked. The 15 minute trial ended without the guard going back, and Safe Mode turned nothing off. With 0.0.0~dev.125, burrowctl could not make the link in the hidden root and put ElleKit's loader back |
 
 ## Testing
 
