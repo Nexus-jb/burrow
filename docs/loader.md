@@ -163,9 +163,10 @@ The tests run the RootHide loader in a stand-in hidden root, and the switch
 and the package index on a copy of one. The `burrow-tests` package for
 RootHide hands the test programs real paths through RootHide's `jbroot`
 command, and hands dpkg-divert the copy's paths under `/rootfs`, where
-RootHide's tools see the rest of the file system. On iOS 18.1.1 with
-RootHide, the system mapped no code from `/tmp`, where the stand-in root
-is; there the loader tests report those checks as skipped. The macOS tests
+RootHide's tools see the rest of the file system. On both test devices,
+iOS 16.3.1 with rootless Dopamine and iOS 18.1.1 with RootHide, the system
+mapped no code from `/tmp`, where the stand-in root is; there the loader
+tests report those checks as skipped. The macOS tests
 in CI run them, and the device check is Burrow's loader in the real hidden
 root.
 
@@ -226,6 +227,7 @@ Device results of the engine switch:
 | iPhone 14 Pro Max | A16 | 16.3.1 | Dopamine, rootless, Burrow's loader and engine | 0.0.0~dev.81 | Settings ran with Burrow's engine and PreferenceLoader, and showed the tweaks' settings; MessageDateTime worked in Messages |
 | iPhone 14 Pro Max | A16 | 16.3.1 | Dopamine, rootless, Burrow's loader and engine | 0.0.0~dev.82 | `burrow-tests`: every suite passed for arm64 and arm64e (loader 33, Safe Mode 171) |
 | iPhone XS Max | A12 | 18.1.1 | RootHide Dopamine, Burrow's loader | 0.0.0~dev.126 | `burrowctl check`: 7 tweaks; 4 of them import 4 symbols from the engine, and Burrow's engine has all four. `sudo burrowctl engine burrow` and a respring: `burrowctl loaded SpringBoard` showed Burrow's loader and engine, with Choicy, CepheiSpringBoard, ChoicySB and EasySwipe, and EasySwipe worked. The 15 minute trial ended without the guard going back |
+| iPhone 14 Pro Max | A16 | 16.3.1 | Dopamine, rootless, Burrow's loader and engine | 0.0.0~dev.126 | The first rootless run with the RootHide changes. `burrowctl loaded SpringBoard`: Burrow's loader and engine, with 13 tweaks. `burrow-tests`: every suite passed for arm64 and arm64e (loader 34, with the 3 checks in a stand-in hidden root skipped; Safe Mode 294) |
 
 Device results of the switch:
 
@@ -267,3 +269,4 @@ Device results (the 26 checks of 0.0.0~dev.48 ran on CI only):
 | iPhone 14 Pro Max | A16 (arm64 and arm64e tests) | 16.3.1 | Dopamine, rootless | 0.0.0~dev.31 | All 20 loader checks passed for both architectures, with every other suite |
 | iPhone 14 Pro Max | A16 (arm64 and arm64e tests) | 16.3.1 | Dopamine, rootless, Burrow's loader as the tweak loader | 0.0.0~dev.70 | 29 of 33 loader checks passed for both architectures. The four safe mode cases failed because Dopamine removed the variables before the target started; the tests now have the target set them itself |
 | iPhone XS Max | A12 (arm64 and arm64e tests) | 18.1.1 | RootHide Dopamine, ElleKit | 0.0.0~dev.125 | 34 loader checks passed for both architectures; the 3 in a stand-in hidden root were skipped, since the system mapped no code from `/tmp`. The substrate checks passed with the sample tweak given Burrow's framework, and every other suite passed |
+| iPhone 14 Pro Max | A16 (arm64 and arm64e tests) | 16.3.1 | Dopamine, rootless, Burrow's loader and engine | 0.0.0~dev.126 | 34 loader checks passed for both architectures; the 3 in a stand-in hidden root were skipped, since the system mapped no code from `/tmp` here too. Every other suite passed |
