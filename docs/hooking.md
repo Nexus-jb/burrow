@@ -175,6 +175,23 @@ How they behave:
   as Substrate does. Exported symbols are looked up through dyld first; then
   the image's own symbol table is searched, so symbols that are not exported
   are found too. Function addresses come back signed on arm64e.
+- The shared cache moves the symbols its images do not export (static
+  functions and variables, Objective-C methods) into a file of its own next
+  to the cache. When an image in the cache is named, Burrow asks dyld for
+  them through its introspection interface
+  (`dyld_image_local_nlist_content_4Symbolication`, iOS 15 and later),
+  matching the image by its UUID; dyld checks that the file belongs to the
+  cache in use. Without that interface, or where a sandbox keeps the file
+  closed, such a symbol is not found. They are not searched when no image is
+  named, since that would mean every image in the cache.
+- The jailbreaks' own code depends on this. Dopamine and RootHide link their
+  hooks for launchd, cfprefsd, lsd and others against the system's
+  `CydiaSubstrate.framework`, which is Burrow's once Burrow's engine is in
+  place: RootHide's launchd asserts that IOSurface's `__iosService` and
+  `__iosConnect` are found, and stopped (taking the system down) at the first
+  app launch after a userspace reboot when Burrow's engine did not find
+  them. `substrate-tests` compares Burrow's results for those symbols with
+  ElleKit's on the device.
 - `MSGetImageByName` and `LHOpenImage` match the path dyld reports for an
   image, then the resolved path, so `/var/jb/...` and the real path of the
   same file both work.

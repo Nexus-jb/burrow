@@ -8,7 +8,10 @@
 // the tweak loaded. Last, it finds Burrow's own functions the way
 // docs/api.md tells tweaks to, with dlsym, and uses them.
 //
-//   substrate-tests <BurrowSampleTweak.dylib> [<CydiaSubstrate>]
+//   substrate-tests <BurrowSampleTweak.dylib> [<CydiaSubstrate> [<libellekit.dylib>]]
+//
+// With ElleKit's library, MSFindSymbol's results for symbols the shared
+// cache keeps aside are compared with ElleKit's.
 //
 // The tweak asks for @rpath/CydiaSubstrate.framework/CydiaSubstrate, and
 // dyld gives it the library already open under that name. The run script
@@ -137,8 +140,8 @@ static uintptr_t code(const void *pointer) {
 }
 
 int main(int argc, char **argv) {
-    if (argc != 2 && argc != 3) {
-        fprintf(stderr, "usage: %s <tweak.dylib> [<CydiaSubstrate>]\n", argv[0]);
+    if (argc < 2 || argc > 4) {
+        fprintf(stderr, "usage: %s <tweak.dylib> [<CydiaSubstrate> [<libellekit.dylib>]]\n", argv[0]);
         return 2;
     }
 
@@ -226,6 +229,64 @@ int main(int argc, char **argv) {
     CHECK(MSFindSymbol_fn(MSGetImageByName_fn(argv[1]), "_burrow_sample_status") == (void *)status);
     CHECK(*debug == false);
     MSCloseImage_fn(self_image);
+
+    current = "MSFindSymbol, symbols the shared cache keeps aside";
+    // The jailbreaks' own hooks look these up through the system's
+    // Substrate: RootHide's launchd asserts on IOSurface's two, and
+    // Dopamine's cfprefsd and lsd hooks use the others. With Burrow's
+    // engine in place and none of them found, launchd stopped at the first
+    // app launch after a userspace reboot on RootHide.
+    static const struct {
+        const char *image;
+        const char *symbol;
+    } aside[] = {
+        { "/System/Library/Frameworks/IOSurface.framework/IOSurface", "__iosService" },
+        { "/System/Library/Frameworks/IOSurface.framework/IOSurface", "__iosConnect" },
+        { "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", "__CFPrefsGetPathForTriplet" },
+        { "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", "__CFCopyHomeDirURLForUser" },
+        { "/System/Library/Frameworks/CoreServices.framework/CoreServices", "__LSGetInboxURLForBundleIdentifier" },
+        { "/System/Library/Frameworks/CoreServices.framework/CoreServices", "__LSServer_RebuildApplicationDatabases" },
+    };
+    enum { aside_count = sizeof aside / sizeof aside[0] };
+    __typeof__(&MSGetImageByName) ellekit_image = NULL;
+    __typeof__(&MSFindSymbol) ellekit_find = NULL;
+    if (argc > 3) {
+        // ElleKit's library may hold only arm64e; the arm64 run then checks
+        // Burrow alone.
+        void *ellekit = dlopen(argv[3], RTLD_NOW | RTLD_LOCAL);
+        if (ellekit) {
+            ellekit_image = (__typeof__(&MSGetImageByName))dlsym(ellekit, "MSGetImageByName");
+            ellekit_find = (__typeof__(&MSFindSymbol))dlsym(ellekit, "MSFindSymbol");
+        }
+        if (!ellekit_image || !ellekit_find) {
+            printf("[substrate] ElleKit's MSFindSymbol is not available to compare with here: %s\n",
+                   ellekit ? "it does not export it" : dlerror());
+            ellekit_image = NULL;
+            ellekit_find = NULL;
+        }
+    }
+    int aside_found = 0;
+    int aside_compared = 0;
+    for (int i = 0; i < aside_count; i++) {
+        dlopen(aside[i].image, RTLD_NOW | RTLD_GLOBAL);
+        MSImageRef aside_image = MSGetImageByName_fn(aside[i].image);
+        CHECK(aside_image != NULL);
+        void *mine = aside_image ? MSFindSymbol_fn(aside_image, aside[i].symbol) : NULL;
+        aside_found += mine != NULL;
+        if (ellekit_find) {
+            MSImageRef their_image = ellekit_image(aside[i].image);
+            void *theirs = their_image ? ellekit_find(their_image, aside[i].symbol) : NULL;
+            if (code(mine) != code(theirs)) {
+                fprintf(stderr, "[substrate] %s: Burrow found %p, ElleKit %p\n", aside[i].symbol, mine, theirs);
+            }
+            CHECK(code(mine) == code(theirs));
+            aside_compared++;
+        }
+    }
+    // Without ElleKit to compare with, at least the lookup works at all.
+    CHECK(aside_found > 0);
+    printf("[substrate] shared cache symbols: %d of %d found, %d compared with ElleKit\n", aside_found, aside_count,
+           aside_compared);
 
     current = "MSHookMemory";
     const uint32_t return_42[2] = { 0x52800540u, 0xD65F03C0u };  // mov w0, #42; ret

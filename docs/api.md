@@ -177,8 +177,10 @@ Where they differ from what you may expect:
   Their `options` are accepted and ignored: Burrow chooses the patch itself.
 - `MSFindSymbol` and `LHFindSymbols` take names with the leading
   underscore. They find exported symbols and, through the image's symbol
-  table, symbols that are not exported. Addresses come back signed on
-  arm64e.
+  table, symbols that are not exported. For an image in the shared cache,
+  whose symbols that are not exported the cache keeps in a file of its own,
+  they ask dyld for those too (iOS 15 and later), when you name the image.
+  Addresses come back signed on arm64e.
 - `libsubstitute`'s functions are not provided. Where Burrow's engine is in
   use, `libsubstitute` stays ElleKit's.
 
