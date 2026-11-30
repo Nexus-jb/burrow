@@ -235,6 +235,13 @@ jobs:
               kind=--latest
               notes="Burrow $VERSION. The iphoneos-arm64 package is for rootless jailbreaks such as Dopamine, and the iphoneos-arm64e package for RootHide." ;;
           esac
-          gh release create "$TAG" --repo "$REPO" "$kind" --verify-tag \
-            --title "Burrow $VERSION" --notes "$notes" ./*.deb SHA256SUMS
+          # A tag made on GitHub's website comes with its release already
+          # there; the packages are added to it.
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release edit "$TAG" --repo "$REPO" "$kind" --title "Burrow $VERSION" --notes "$notes"
+            gh release upload "$TAG" --repo "$REPO" --clobber ./*.deb SHA256SUMS
+          else
+            gh release create "$TAG" --repo "$REPO" "$kind" --verify-tag \
+              --title "Burrow $VERSION" --notes "$notes" ./*.deb SHA256SUMS
+          fi
 
