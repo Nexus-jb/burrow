@@ -144,3 +144,13 @@ pid_t BurrowDaemonPID(void) {
     // EPERM: the process exists but belongs to another user.
     return pid > 0 && (kill(pid, 0) == 0 || errno == EPERM) ? pid : 0;
 }
+
+BOOL BurrowTweakInjectionOffInRoot(NSString *root) {
+    NSString *marker = [root stringByAppendingPathComponent:@"basebin/.safe_mode"];
+    return [[NSFileManager defaultManager] fileExistsAtPath:marker];
+}
+
+BOOL BurrowTweakInjectionOff(void) {
+    NSString *root = BurrowJailbreakRoot();
+    return root ? BurrowTweakInjectionOffInRoot(root) : NO;
+}

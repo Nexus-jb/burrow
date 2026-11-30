@@ -92,6 +92,10 @@ static int status(BurrowServicePaths *paths) {
     NSString *engine = BurrowOwnerOfFile(BurrowSystemEnginePath());
     print([NSString stringWithFormat:@"Tweak loader:    %@", loader]);
     print([NSString stringWithFormat:@"Hooking engine:  %@", engine]);
+    print(BurrowTweakInjectionOff()
+              ? @"Tweak injection: off in Dopamine: no process loads tweaks until it is turned on in Dopamine's "
+                @"settings and the userspace reboots"
+              : @"Tweak injection: on");
     pid_t pid = BurrowDaemonPID();
     print(pid ? [NSString stringWithFormat:@"burrowd:         running (pid %d)", pid] : @"burrowd:         not running");
     NSData *data = [NSData dataWithContentsOfFile:BurrowDaemonStatisticsPath()];
@@ -239,11 +243,16 @@ static int loaded(NSString *name, NSString *tweakDirectory) {
         print([NSString stringWithFormat:@"%@ (pid %@)", name, pid]);
         NSString *loader = owner_of_mapped(files, @[ @"/burrow/BurrowLoader.dylib" ], @[ @"/ellekit/libinjector.dylib" ]);
         // Burrow's loader is closed once it has loaded the tweaks, so it is
-        // not mapped; a process that started after the switch got it.
+        // not mapped; a process that started after the switch got it, unless
+        // tweak injection is off in Dopamine and no loader ran at all.
         NSDate *since = BurrowLoaderActiveSince();
         NSDate *started = BurrowProcessStartDate(pid.intValue);
-        if ([loader isEqualToString:@"none"] && [BurrowOwnerOfFile(BurrowSystemLoaderPath()) isEqualToString:@"Burrow"] &&
-            since && started && [started compare:since] != NSOrderedAscending) {
+        BOOL injection_off = BurrowTweakInjectionOff();
+        if ([loader isEqualToString:@"none"] && injection_off) {
+            loader = @"none (tweak injection is off in Dopamine)";
+        } else if ([loader isEqualToString:@"none"] &&
+                   [BurrowOwnerOfFile(BurrowSystemLoaderPath()) isEqualToString:@"Burrow"] && since && started &&
+                   [started compare:since] != NSOrderedAscending) {
             loader = @"Burrow (it loaded the tweaks, then the jailbreak closed it)";
         }
         print([NSString stringWithFormat:@"  loader: %@", loader]);
@@ -902,6 +911,8 @@ static int json_report(BurrowServicePaths *paths) {
     report[@"format"] = @1;
     report[@"loader"] = BurrowOwnerOfFile(BurrowSystemLoaderPath());
     report[@"engine"] = BurrowOwnerOfFile(BurrowSystemEnginePath());
+    // "on", or "off" while Dopamine loads no tweak loader into any process.
+    report[@"tweakInjection"] = BurrowTweakInjectionOff() ? @"off" : @"on";
     // A comparison is an int in C, which JSON would print as 1 or 0.
     report[@"daemonRunning"] = BurrowDaemonPID() != 0 ? @YES : @NO;
     NSDate *since = BurrowLoaderActiveSince();
