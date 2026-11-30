@@ -275,7 +275,10 @@ package installed. The test package puts the tweak `BurrowCrashProbe` in the
 system's tweak directory, with a filter for `burrow-crash-probe` only. The
 command runs that program: the tweak loader in use, whichever it is, loads
 the tweak, the tweak crashes the program, and the command waits for burrowd
-to log the crash and blame the probe tweak.
+to log the crash and blame the probe tweak. With Burrow's loader, Safe Mode
+then turns the probe off in `burrow-crash-probe`, as it should, and the next
+run finds nothing to crash. `sudo burrow-tests probe` turns the probe back
+on first; without root, the command says so instead of waiting.
 
 `sudo burrow-tests springboard` checks Safe Mode in SpringBoard, where it
 matters most. The test package also puts `BurrowSpringBoardProbe` in the

@@ -98,8 +98,9 @@ cat > "$stage/burrow-tests" <<'SCRIPT'
 #!@JB@/bin/sh
 # SPDX-License-Identifier: Apache-2.0
 # Runs Burrow's tests on this device, built for arm64 and for arm64e.
-# "burrow-tests probe" checks burrowd instead, and "sudo burrow-tests
-# springboard" checks Safe Mode in SpringBoard.
+# "burrow-tests probe" checks burrowd instead (with sudo, it can run again
+# after Safe Mode turned the probe off), and "sudo burrow-tests springboard"
+# checks Safe Mode in SpringBoard.
 if [ "${1:-}" = springboard ]; then
     if [ "$(id -u)" != 0 ]; then
         echo "It crashes SpringBoard on purpose, so it needs root: sudo burrow-tests springboard"
@@ -137,9 +138,22 @@ if [ "${1:-}" = probe ]; then
         echo "Install the Burrow package (com.nexusjb.burrow) first."
         exit 1
     fi
+    # Each run that passes ends with Safe Mode turning the probe tweak off
+    # in burrow-crash-probe, as it should. Run as root, the command turns it
+    # back on first, so that it can run again.
+    if [ "$(id -u)" = 0 ]; then
+        burrowctl enable BurrowCrashProbe burrow-crash-probe >/dev/null 2>&1
+    fi
     before=$(burrowctl crashes 1)
     echo "Crashing burrow-crash-probe on purpose..."
     @JB@/usr/libexec/burrow-tests/burrow-crash-probe
+    if [ $? = 1 ]; then
+        # The program ran to its end: no tweak loader loaded the probe.
+        echo "Probe: the probe tweak did not load, so nothing crashed. If an earlier run passed,"
+        echo "Safe Mode turned it off in burrow-crash-probe, as it should; run the probe with sudo,"
+        echo "which turns it back on first: sudo burrow-tests probe"
+        exit 1
+    fi
     i=0
     while [ "$i" -lt 30 ]; do
         sleep 2
