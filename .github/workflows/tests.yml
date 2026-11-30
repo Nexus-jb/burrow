@@ -4,6 +4,7 @@ name: Tests
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -66,8 +67,33 @@ jobs:
     # has the same iOS SDK and has had free runners more often.
     runs-on: macos-15-intel
     timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
+      - name: Work out the package version
+        id: version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          if [ "$REF_TYPE" = tag ]; then
+            # v0.1.0 is the release; v0.1.0-rc.1 a release candidate, whose
+            # package version 0.1.0~rc.1 sorts before the release and after
+            # the development builds (0.0.0~dev.N). Git does not allow ~ in
+            # a tag's name.
+            tag="${REF_NAME#v}"
+            release="${tag%%-*}"
+            if [ "$release" != "$tag" ]; then
+              version="$release~${tag#*-}"
+            else
+              version="$tag"
+            fi
+          else
+            version="0.0.0~dev.$RUN_NUMBER"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - run: brew install ldid dpkg make
       - name: Install Theos
         run: |
@@ -83,7 +109,7 @@ jobs:
       - name: Build and package
         timeout-minutes: 10
         env:
-          VERSION: 0.0.0~dev.${{ github.run_number }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           make ios-tests-package PACKAGE_VERSION="$VERSION" < /dev/null
           make burrow-package PACKAGE_VERSION="$VERSION" < /dev/null
@@ -161,7 +187,7 @@ jobs:
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
           REF_NAME: ${{ github.ref_name }}
-          VERSION: 0.0.0~dev.${{ github.run_number }}
+          VERSION: ${{ needs.ios-package.outputs.version }}
         run: |
           cd dist
           sha256sum *.deb > SHA256SUMS
@@ -172,3 +198,43 @@ jobs:
           gh release delete dev --repo "$REPO" --yes --cleanup-tag || true
           gh release create dev --repo "$REPO" --prerelease --latest=false --target "$SHA" \
             --title "Development build $VERSION" --notes "$notes" ./*.deb SHA256SUMS
+
+  # A tag is published as a release of its own, with the packages. A release
+  # candidate (a tag such as v0.1.0-rc.1) is a prerelease for testing on a
+  # device, not announced anywhere.
+  publish-release:
+    name: Publish the release
+    if: github.ref_type == 'tag'
+    needs: ios-package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: burrow-${{ github.run_number }}
+          path: dist
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.ios-package.outputs.version }}
+        run: |
+          cd dist
+          sha256sum *.deb > SHA256SUMS
+          cat SHA256SUMS
+          case "$VERSION" in
+            *~*)
+              kind=--prerelease
+              notes="Release candidate $VERSION, for testing on a device before the release. It is not announced and not on any source.
+
+          com.nexusjb.burrow is Burrow; com.nexusjb.burrow-tests holds the tests that run on a jailbroken iPhone. The iphoneos-arm64 packages are for rootless jailbreaks such as Dopamine, and the iphoneos-arm64e packages for RootHide." ;;
+            *)
+              kind=--latest
+              notes="Burrow $VERSION. The iphoneos-arm64 package is for rootless jailbreaks such as Dopamine, and the iphoneos-arm64e package for RootHide." ;;
+          esac
+          gh release create "$TAG" --repo "$REPO" "$kind" --verify-tag \
+            --title "Burrow $VERSION" --notes "$notes" ./*.deb SHA256SUMS
+
