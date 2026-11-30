@@ -276,6 +276,17 @@ command runs that program: the tweak loader in use, whichever it is, loads
 the tweak, the tweak crashes the program, and the command waits for burrowd
 to log the crash and blame the probe tweak.
 
+`sudo burrow-tests springboard` checks Safe Mode in SpringBoard, where it
+matters most. The test package also puts `BurrowSpringBoardProbe` in the
+tweak directory, with a filter for SpringBoard. It does nothing until the
+command arms it: the command writes `BurrowSpringBoardProbe.armed` next to
+the tweak as root, posts a notification, and removes the file again. The
+tweak then crashes SpringBoard in its own code a few seconds later, once.
+Only root can arm it, and an armed file older than two minutes is ignored.
+Safe Mode should blame the probe and turn it off in SpringBoard only, while
+the other tweaks keep loading; Codling shows the crash and the probe under
+Turned Off by Safe Mode, where it can be turned back on.
+
 ## When Dopamine loads no tweaks
 
 Dopamine loads the system's tweak loader into every process only while
