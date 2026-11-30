@@ -18,6 +18,7 @@
 #import "inspect.h"
 #import "safe_mode.h"
 #import "service.h"
+#import "state.h"
 #import "switch.h"
 
 #include "jbroot.h"
@@ -1326,6 +1327,20 @@ static void test_real_crashes(NSString *dir, NSString *scratch) {
     CHECK([off isEqual:(@[ @"SegvTweak", @"ThrowTweak" ])]);
 }
 
+// Dopamine's marker for tweak injection being off, in a stand-in root.
+static void test_tweak_injection(NSString *scratch) {
+    NSFileManager *files = [NSFileManager defaultManager];
+    NSString *root = [scratch stringByAppendingPathComponent:@"injection-root"];
+    NSString *basebin = [root stringByAppendingPathComponent:@"basebin"];
+    CHECK([files createDirectoryAtPath:basebin withIntermediateDirectories:YES attributes:nil error:NULL]);
+    CHECK(!BurrowTweakInjectionOffInRoot(root));
+    NSString *marker = [basebin stringByAppendingPathComponent:@".safe_mode"];
+    CHECK([[NSData data] writeToFile:marker atomically:YES]);
+    CHECK(BurrowTweakInjectionOffInRoot(root));
+    CHECK([files removeItemAtPath:marker error:NULL]);
+    CHECK(!BurrowTweakInjectionOffInRoot(root));
+}
+
 int main(int argc, char **argv) {
     @autoreleasepool {
         if (argc != 2) {
@@ -1355,6 +1370,7 @@ int main(int argc, char **argv) {
         test_switch(scratch);
         test_roothide_switch(scratch);
         test_inspect(scratch);
+        test_tweak_injection(scratch);
         test_real_crashes(dir, scratch);
         [[NSFileManager defaultManager] removeItemAtPath:scratch error:NULL];
 

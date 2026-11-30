@@ -47,4 +47,12 @@ NSDate *_Nullable BurrowEngineActiveSince(void);
 // The running burrowd's process ID, or 0.
 pid_t BurrowDaemonPID(void);
 
+// Whether tweak injection is off in Dopamine: its marker, basebin/.safe_mode
+// in the jailbreak root, which Dopamine makes when tweak injection is turned
+// off in its settings and after a userspace panic. While it is there, no
+// process loads the system's tweak loader, whichever loader that is, until
+// tweak injection is turned back on and the userspace reboots.
+BOOL BurrowTweakInjectionOffInRoot(NSString *root);
+BOOL BurrowTweakInjectionOff(void);
+
 NS_ASSUME_NONNULL_END

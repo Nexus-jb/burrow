@@ -182,8 +182,9 @@ ones.
 `burrowctl` shows the state:
 
 ```
-burrowctl status       the tweak loader and hooking engine in use, burrowd,
-                       the reports it has read, the crash log and Safe Mode
+burrowctl status       the tweak loader and hooking engine in use, whether
+                       tweak injection is on in Dopamine, burrowd, the
+                       reports it has read, the crash log and Safe Mode
 burrowctl crashes [N]  the N newest crashes with tweaks loaded (10)
 burrowctl clear-crashes
                        forget the crash log and delete its copies of the
@@ -274,3 +275,15 @@ system's tweak directory, with a filter for `burrow-crash-probe` only. The
 command runs that program: the tweak loader in use, whichever it is, loads
 the tweak, the tweak crashes the program, and the command waits for burrowd
 to log the crash and blame the probe tweak.
+
+## When Dopamine loads no tweaks
+
+Dopamine loads the system's tweak loader into every process only while
+tweak injection is on. It turns it off when you turn it off in its settings,
+and by itself after a userspace panic, and marks that with `basebin/.safe_mode`
+in the jailbreak root. Then no tweak loads, whichever loader is in place,
+until tweak injection is turned back on and the userspace reboots.
+`burrowctl status` says so on its own line, `burrowctl loaded` names no
+loader instead of guessing that Burrow's ran and closed, and `burrowctl json`
+gives `"tweakInjection": "off"`.
+
