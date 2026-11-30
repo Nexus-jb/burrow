@@ -231,21 +231,37 @@ int main(int argc, char **argv) {
     MSCloseImage_fn(self_image);
 
     current = "MSFindSymbol, symbols the shared cache keeps aside";
-    // The jailbreaks' own hooks look these up through the system's
-    // Substrate: RootHide's launchd asserts on IOSurface's two, and
-    // Dopamine's cfprefsd and lsd hooks use the others. With Burrow's
-    // engine in place and none of them found, launchd stopped at the first
-    // app launch after a userspace reboot on RootHide.
+    // Every symbol the jailbreaks' own hooks look up through the system's
+    // Substrate (Dopamine's and RootHide's BaseBin): RootHide's launchd
+    // asserts on IOSurface's two, and the cfprefsd, lsd, runningboardd,
+    // coreauthd and ctkd hooks use the others. With Burrow's engine in
+    // place and IOSurface's not found, launchd stopped at the first app
+    // launch after a userspace reboot on RootHide. Some exist only on some
+    // versions of iOS; there both engines find nothing.
+    static const char *const core_foundation = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation";
+    static const char *const core_services = "/System/Library/Frameworks/CoreServices.framework/CoreServices";
+    static const char *const running_board = "/System/Library/PrivateFrameworks/RunningBoard.framework/RunningBoard";
     static const struct {
         const char *image;
         const char *symbol;
     } aside[] = {
         { "/System/Library/Frameworks/IOSurface.framework/IOSurface", "__iosService" },
         { "/System/Library/Frameworks/IOSurface.framework/IOSurface", "__iosConnect" },
-        { "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", "__CFPrefsGetPathForTriplet" },
-        { "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", "__CFCopyHomeDirURLForUser" },
-        { "/System/Library/Frameworks/CoreServices.framework/CoreServices", "__LSGetInboxURLForBundleIdentifier" },
-        { "/System/Library/Frameworks/CoreServices.framework/CoreServices", "__LSServer_RebuildApplicationDatabases" },
+        { core_foundation, "__CFPrefsGetPathForTriplet" },
+        { core_foundation, "__CFCopyHomeDirURLForUser" },
+        { core_foundation, "-[CFPrefsDaemon handleMessage:fromPeer:replyHandler:]" },
+        { core_services, "__LSGetInboxURLForBundleIdentifier" },
+        { core_services, "__LSServer_RebuildApplicationDatabases" },
+        { core_services, "__LSSchemaCacheRead" },
+        { core_services, "__LSSchemaCacheWrite" },
+        { core_services, "__UTEnumerateTypesForTag" },
+        { core_services, "__UTEnumerateTypesForIdentifier" },
+        { core_services, "__UTTypeSearchConformingTypesWithBlock" },
+        { core_services, "__UTTypeSearchConformsToTypesWithBlock" },
+        { running_board, "-[RBProcess _allowedLockedFilePaths]" },
+        { running_board, "-[RBProcess _lock_allowedLockedFilePaths]" },
+        { "/System/Library/PrivateFrameworks/MobileKeyBag.framework/MobileKeyBag", "_MKBGetDeviceLockState" },
+        { "/System/Library/Frameworks/Security.framework/Security", "_SecAccessControlGetProtection" },
     };
     enum { aside_count = sizeof aside / sizeof aside[0] };
     __typeof__(&MSGetImageByName) ellekit_image = NULL;
@@ -268,7 +284,12 @@ int main(int argc, char **argv) {
     int aside_found = 0;
     int aside_compared = 0;
     for (int i = 0; i < aside_count; i++) {
-        dlopen(aside[i].image, RTLD_NOW | RTLD_GLOBAL);
+        // RunningBoard may not open in a plain process; its symbols are
+        // then skipped, as both engines need the image loaded.
+        if (!dlopen(aside[i].image, RTLD_NOW | RTLD_GLOBAL)) {
+            printf("[substrate] %s: not loaded here, skipped\n", aside[i].symbol);
+            continue;
+        }
         MSImageRef aside_image = MSGetImageByName_fn(aside[i].image);
         CHECK(aside_image != NULL);
         void *mine = aside_image ? MSFindSymbol_fn(aside_image, aside[i].symbol) : NULL;
@@ -281,6 +302,9 @@ int main(int argc, char **argv) {
             }
             CHECK(code(mine) == code(theirs));
             aside_compared++;
+            if (!mine && !theirs) {
+                printf("[substrate] %s: neither engine finds it on this iOS\n", aside[i].symbol);
+            }
         }
     }
     // Without ElleKit to compare with, at least the lookup works at all.
