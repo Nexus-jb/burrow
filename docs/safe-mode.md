@@ -268,6 +268,7 @@ Device results:
 | iPhone 14 Pro Max | A16 | 16.3.1 | Dopamine, rootless, ElleKit loading tweaks | 0.0.0~dev.48 | burrowd read the device's 123 crash reports; `burrow-tests probe` crashed the probe through ElleKit, and burrowd logged the crash within seconds, blaming the probe tweak and naming its package |
 | iPhone XS Max | A12 (arm64 and arm64e tests) | 18.1.1 | RootHide Dopamine, ElleKit loading tweaks | 0.0.0~dev.125 | All 295 checks passed for both architectures, with real crash reports and the switch tests through RootHide's dpkg-divert. `burrow-tests probe`: burrowd logged the crash, blaming the probe tweak and naming its package. Until dev.123, burrowd and the tests ran in RootHide's sandbox and could not read the crash reports |
 | iPhone 14 Pro Max | A16 (arm64 and arm64e tests) | 16.3.1 | Dopamine, rootless, Burrow's loader and engine | 0.0.0~dev.126 | All 294 checks passed for both architectures. `burrow-tests probe`: burrowd, which now carries the entitlements added for RootHide on rootless too, logged the crash, blaming the probe tweak and naming its package |
+| iPhone 14 Pro Max | A16 | 16.3.1 | Dopamine, rootless, Burrow's loader and engine | 0.0.0~dev.142 | `sudo burrow-tests springboard`: SpringBoard crashed in `BurrowSpringBoardProbe.dylib` (`burrow_springboard_probe_crash + 16`). Safe Mode blamed the probe, named its package, and turned it off in `com.apple.springboard` within the same minute; the other tweaks kept loading. Codling listed it under Turned Off by Safe Mode; Turn Back On and a SpringBoard restart loaded it again |
 
 `burrow-tests probe` checks burrowd itself on a device with the Burrow
 package installed. The test package puts the tweak `BurrowCrashProbe` in the
@@ -275,6 +276,17 @@ system's tweak directory, with a filter for `burrow-crash-probe` only. The
 command runs that program: the tweak loader in use, whichever it is, loads
 the tweak, the tweak crashes the program, and the command waits for burrowd
 to log the crash and blame the probe tweak.
+
+`sudo burrow-tests springboard` checks Safe Mode in SpringBoard, where it
+matters most. The test package also puts `BurrowSpringBoardProbe` in the
+tweak directory, with a filter for SpringBoard. It does nothing until the
+command arms it: the command writes `BurrowSpringBoardProbe.armed` next to
+the tweak as root, posts a notification, and removes the file again. The
+tweak then crashes SpringBoard in its own code a few seconds later, once.
+Only root can arm it, and an armed file older than two minutes is ignored.
+Safe Mode should blame the probe and turn it off in SpringBoard only, while
+the other tweaks keep loading; Codling shows the crash and the probe under
+Turned Off by Safe Mode, where it can be turned back on.
 
 ## When Dopamine loads no tweaks
 

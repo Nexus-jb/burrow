@@ -196,6 +196,19 @@ $(IOS_BUILD)/%/BurrowCrashProbe.dylib: tests/safemode/crash_tweak.c
 		-install_name @rpath/BurrowCrashProbe.dylib tests/safemode/crash_tweak.c -o $@ -lobjc
 	$(LDID) -S $@
 
+# The SpringBoard probe for checking Safe Mode in SpringBoard on a device
+# (see the probe tweak's source).
+$(IOS_BUILD)/%/burrow-springboard-crash: tests/safemode/springboard/arm.c tests/ios.entitlements
+	mkdir -p $(@D)
+	$(IOS_CC) -arch $* -mios-version-min=15.0 $(COMMON) $(CFLAGS) tests/safemode/springboard/arm.c -o $@
+	$(LDID) -Stests/ios.entitlements $@
+
+$(IOS_BUILD)/%/BurrowSpringBoardProbe.dylib: tests/safemode/springboard/probe_tweak.c
+	mkdir -p $(@D)
+	$(IOS_CC) -arch $* -mios-version-min=15.0 $(COMMON) $(CFLAGS) -dynamiclib \
+		-install_name @rpath/BurrowSpringBoardProbe.dylib tests/safemode/springboard/probe_tweak.c -o $@
+	$(LDID) -S $@
+
 # The same three for RootHide: they find the hidden root from where they are
 # installed (src/jbroot.h).
 IOS_ROOTHIDE := $(BUILD)/ios-roothide
@@ -223,7 +236,7 @@ $(IOS_ROOTHIDE)/%/burrowctl: daemon/burrowctl.m $(SERVICE) $(SERVICE_HEADERS) da
 IOS_UNIVERSAL := $(BUILD)/ios-universal
 IOS_UNIVERSAL_ROOTHIDE := $(BUILD)/ios-universal-roothide
 UNIVERSAL := BurrowLoader.dylib burrowd burrowctl
-PROBE := burrow-crash-probe BurrowCrashProbe.dylib
+PROBE := burrow-crash-probe BurrowCrashProbe.dylib burrow-springboard-crash BurrowSpringBoardProbe.dylib
 
 $(IOS_UNIVERSAL)/%: $(IOS_BUILD)/arm64/% $(IOS_BUILD)/arm64e/%
 	mkdir -p $(@D)

@@ -88,13 +88,50 @@ install -m 0755 "$universal/burrow-crash-probe" "$libexec/burrow-crash-probe"
 mkdir -p "$stage$jb/usr/lib/TweakInject"
 install -m 0755 "$universal/BurrowCrashProbe.dylib" "$stage$jb/usr/lib/TweakInject/BurrowCrashProbe.dylib"
 install -m 0644 tests/safemode/probe/BurrowCrashProbe.plist "$stage$jb/usr/lib/TweakInject/BurrowCrashProbe.plist"
+install -m 0755 "$universal/burrow-springboard-crash" "$libexec/burrow-springboard-crash"
+install -m 0755 "$universal/BurrowSpringBoardProbe.dylib" "$stage$jb/usr/lib/TweakInject/BurrowSpringBoardProbe.dylib"
+install -m 0644 tests/safemode/springboard/BurrowSpringBoardProbe.plist \
+    "$stage$jb/usr/lib/TweakInject/BurrowSpringBoardProbe.plist"
 
 # @JB@, @REAL@ and @SCHEME@ are filled in below.
 cat > "$stage/burrow-tests" <<'SCRIPT'
 #!@JB@/bin/sh
 # SPDX-License-Identifier: Apache-2.0
 # Runs Burrow's tests on this device, built for arm64 and for arm64e.
-# "burrow-tests probe" checks burrowd instead.
+# "burrow-tests probe" checks burrowd instead, and "sudo burrow-tests
+# springboard" checks Safe Mode in SpringBoard.
+if [ "${1:-}" = springboard ]; then
+    if [ "$(id -u)" != 0 ]; then
+        echo "It crashes SpringBoard on purpose, so it needs root: sudo burrow-tests springboard"
+        exit 1
+    fi
+    if ! command -v burrowctl >/dev/null 2>&1; then
+        echo "Install the Burrow package (com.nexusjb.burrow) first."
+        exit 1
+    fi
+    if ! burrowctl status | grep -Eq '^Tweak loader: +Burrow$'; then
+        echo "Safe Mode works with Burrow's loader only: sudo burrowctl loader burrow, then restart SpringBoard."
+        exit 1
+    fi
+    if ! burrowctl loaded SpringBoard | grep -q BurrowSpringBoardProbe; then
+        echo "SpringBoard has not loaded the probe tweak, BurrowSpringBoardProbe."
+        echo "After installing burrow-tests, restart SpringBoard. If Safe Mode turned the"
+        echo "probe off, turn it back on in Codling (System, Burrow, Turned Off by Safe"
+        echo "Mode) and restart SpringBoard."
+        exit 1
+    fi
+    armed=@JB@/usr/lib/TweakInject/BurrowSpringBoardProbe.armed
+    touch "$armed"
+    @JB@/usr/libexec/burrow-tests/burrow-springboard-crash
+    posted=$?
+    sleep 3
+    rm -f "$armed"
+    [ "$posted" = 0 ] || exit 1
+    echo "SpringBoard crashes in about two seconds, in BurrowSpringBoardProbe."
+    echo "Safe Mode should turn the probe off in SpringBoard only. Then see"
+    echo "Codling (System, Burrow) or run: burrowctl crashes 1"
+    exit 0
+fi
 if [ "${1:-}" = probe ]; then
     if ! command -v burrowctl >/dev/null 2>&1; then
         echo "Install the Burrow package (com.nexusjb.burrow) first."
