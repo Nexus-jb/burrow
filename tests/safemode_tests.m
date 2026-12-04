@@ -559,7 +559,7 @@ static void test_crash_log(NSString *fixtures, NSString *dpkg, NSString *scratch
     NSString *directory = [scratch stringByAppendingPathComponent:@"crash-log"];
     BurrowCrashLog *log = [[BurrowCrashLog alloc] initWithDirectory:directory analyzer:analyzer packages:packages];
 
-    // A crash with a tweak to blame names it and its package.
+    // A crash with a suspect names it and its package.
     NSDictionary *entry = record(log, fixtures, @"segv.ips");
     CHECK([entry[BurrowCrashLogTweak] isEqualToString:@"Foo"]);
     CHECK([entry[BurrowCrashLogTweaks] isEqual:(@[ @"Bar", @"Foo" ])]);
@@ -568,7 +568,7 @@ static void test_crash_log(NSString *fixtures, NSString *dpkg, NSString *scratch
     CHECK([entry[BurrowCrashLogDevice] isEqualToString:@"iPhone15,3"]);
     CHECK([entry[BurrowCrashLogOSVersion] isEqualToString:@"iPhone OS 16.3.1 (20D67)"]);
     CHECK([[BurrowCrashLog describeEntry:entry]
-        isEqualToString:@"com.apple.springboard: Foo (com.example.foo 1.2): EXC_BAD_ACCESS (SIGSEGV) in Foo.dylib "
+        isEqualToString:@"com.apple.springboard: suspected Foo (com.example.foo 1.2): EXC_BAD_ACCESS (SIGSEGV) in Foo.dylib "
                         @"(-[FooView layoutSubviews] + 16)"]);
     NSData *original = [NSData dataWithContentsOfFile:[fixtures stringByAppendingPathComponent:@"segv.ips"]];
     CHECK([[NSData dataWithContentsOfFile:[log pathOfReportInEntry:entry]] isEqual:original]);
@@ -577,7 +577,7 @@ static void test_crash_log(NSString *fixtures, NSString *dpkg, NSString *scratch
     entry = record(log, fixtures, @"app-fault.ips");
     CHECK(entry != nil && entry[BurrowCrashLogTweak] == nil);
     CHECK([entry[BurrowCrashLogReason] hasPrefix:@"EXC_BAD_ACCESS (SIGSEGV) in Example (-[ExampleModel load]"]);
-    CHECK([[BurrowCrashLog describeEntry:entry] hasPrefix:@"com.example.app: no single tweak to blame (loaded: Bar, Foo): "]);
+    CHECK([[BurrowCrashLog describeEntry:entry] hasPrefix:@"com.example.app: no tweak suspected (loaded: Bar, Foo): "]);
 
     // Skipped: the same crash again, a crash without tweaks, a hang.
     CHECK(record(log, fixtures, @"segv.ips") == nil);
@@ -594,7 +594,7 @@ static void test_crash_log(NSString *fixtures, NSString *dpkg, NSString *scratch
     CHECK(![[NSFileManager defaultManager] fileExistsAtPath:first_copy]);
 }
 
-// The crash log as burrowctl json gives it: crashes with a tweak to blame,
+// The crash log as burrowctl json gives it: crashes with a suspect,
 // newest first, with the exception, the frames by file name, and nothing
 // that names a path.
 static void test_crash_json(NSString *fixtures, NSString *dpkg, NSString *scratch) {
@@ -612,7 +612,7 @@ static void test_crash_json(NSString *fixtures, NSString *dpkg, NSString *scratc
 
     NSArray<NSDictionary *> *crashes = BurrowCrashJSONEntries(log, 10);
     CHECK([NSJSONSerialization isValidJSONObject:crashes]);
-    // The crash with no tweak to blame is left out; the newest comes first.
+    // The crash with no suspect is left out; the newest comes first.
     CHECK(crashes.count == (thrown[BurrowCrashLogTweak] ? 2u : 1u));
     NSDictionary *first = crashes.lastObject;
     CHECK([first[@"tweak"] isEqualToString:@"Foo"]);
@@ -819,7 +819,7 @@ static void test_guard(NSString *fixtures, NSString *dpkg, NSString *scratch) {
     add(@"guard-loader.ips");
     [service scan];
     CHECK([service.guardReason isEqualToString:@"Preferences crashed inside Burrow's loader"]);
-    // A crash with a tweak to blame is the tweak's, even with Burrow's loader
+    // A crash with a suspect is the tweak's, even with Burrow's loader
     // on the stack: Safe Mode handles it, and the guard does not go back.
     [service resetGuard];
     add(@"load-crash.ips");

@@ -145,8 +145,8 @@ static BOOL outside_images(BurrowCrashFrame *frame) {
     }
     for (BurrowCrashFrame *frame in report.crashedThreadFrames) {
         NSString *name = frame.image.name ?: frame.image.path.lastPathComponent;
-        // A crash with Burrow's loader on the stack and no tweak to blame is
-        // the loader's. One with a tweak to blame, such as a tweak crashing
+        // A crash with Burrow's loader on the stack and no suspect is the
+        // loader's. One with a suspect, such as a tweak crashing
         // in its constructor, is the tweak's: Safe Mode turns that tweak off.
         if ([name isEqualToString:@"BurrowLoader.dylib"] && ![analyzer analyzeReport:report].culprit) {
             _guardReason = [NSString stringWithFormat:@"%@ crashed inside Burrow's loader", report.processName];

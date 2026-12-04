@@ -9,7 +9,7 @@
 
 // Frames from the crash site down that may belong to the system, Burrow or
 // libraries from the jailbreak before the tweak that called them. Beyond
-// this, a tweak frame is too far from the crash to blame. Frames in the
+// this, a tweak frame is too far from the crash to suspect. Frames in the
 // crash machinery (abort, exception throwing) do not count.
 static const NSUInteger MaxSkippedFrames = 12;
 static const NSUInteger MaxReasonLength = 300;
@@ -274,7 +274,7 @@ static BOOL has_any_prefix(NSString *path, NSArray<NSString *> *prefixes) {
     return BurrowImageUnknown;
 }
 
-// Walks frames from the crash site. The first tweak found is to blame,
+// Walks frames from the crash site. The first tweak found is the suspect,
 // unless the process's own code or too many other frames come first.
 - (NSString *)culpritInFrames:(NSArray<BurrowCrashFrame *> *)frames
                      inReport:(BurrowCrashReport *)report
@@ -351,7 +351,7 @@ static BOOL has_any_prefix(NSString *path, NSArray<NSString *> *prefixes) {
         culprit = [self culpritInFrames:report.crashedThreadFrames inReport:report frame:&frame];
     }
     // A crash in dyld or the Objective-C runtime while Burrow's loader opened
-    // a tweak, before any of its code ran: that tweak is to blame.
+    // a tweak, before any of its code ran: that tweak is the suspect.
     BOOL loading = NO;
     if (!culprit && opening && crashed_in_loader(report)) {
         culprit = opening;
@@ -361,7 +361,7 @@ static BOOL has_any_prefix(NSString *path, NSArray<NSString *> *prefixes) {
     analysis.culprit = culprit;
     analysis.culpritFrame = culprit ? frame : nil;
 
-    // Where it happened: the tweak to blame, or else the first frame past
+    // Where it happened: the suspect, or else the first frame past
     // the crash machinery.
     BurrowCrashFrame *where = analysis.culpritFrame;
     for (BurrowCrashFrame *candidate in report.crashedThreadFrames) {

@@ -189,9 +189,9 @@ burrowd guards the switch and goes back to ElleKit's loader by itself
 (`burrowctl loader ellekit` does the same by hand):
 
 - at any time, when a process crashes with Burrow's loader on the crashed
-  thread and no tweak to blame. A crash with a tweak to blame, such as a
-  tweak crashing in its constructor while the loader opens it, is that
-  tweak's, and Safe Mode turns it off instead;
+  thread and no suspect. A crash with a suspect, such as a tweak crashing
+  in its constructor while the loader opens it, is that tweak's, and Safe
+  Mode handles it instead;
 - during the trial, when SpringBoard crashes twice.
 
 `burrowctl status` shows the loader, the trial and the guard's reason when
@@ -209,7 +209,7 @@ they loaded. The engine's guard, with its own 15 minute trial, goes back to
 ElleKit's engine:
 
 - at any time, when a process crashes with Burrow's engine on the crashed
-  thread and no tweak to blame;
+  thread and no suspect;
 - during the trial, when a process crashes outside any image, as in the
   trampoline of a hook, or when SpringBoard crashes twice.
 

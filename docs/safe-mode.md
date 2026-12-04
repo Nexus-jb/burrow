@@ -146,7 +146,7 @@ Codling shows the tweaks, the settings and these events with `burrowctl
 json`, which prints one JSON object: the loader and engine in use, the
 guard's trial, whether the settings are valid, `DisabledTweaks` and
 `DisabledInProcesses`, every tweak with its filter and package, and the
-events. Its `format` changes only when a key changes its meaning.
+events, each with the package Safe Mode turned off when it knows it. Its `format` changes only when a key changes its meaning.
 
 The last 100 events are kept.
 
@@ -158,11 +158,11 @@ the loader already loads nothing until they are fixed.
 ## The crash log
 
 Safe Mode only acts when it must. The crash log records every crash of a
-process with tweaks loaded, also when no tweak was to blame, so the person
+process with tweaks loaded, also when no tweak was suspected, so the person
 and later the tweak's developer can see what happened. Each entry holds:
 
 - the date, the process and its bundle identifier;
-- the tweak to blame, if any, and every tweak that was loaded;
+- the suspect, if any, and every tweak that was loaded;
 - for each of those tweaks, the package that installed it and its version,
   from the dpkg database (`/var/jb/var/lib/dpkg` on a rootless jailbreak,
   `var/lib/dpkg` in the hidden root on RootHide, whose lists name files
@@ -174,14 +174,14 @@ and later the tweak's developer can see what happened. Each entry holds:
 For example:
 
 ```
-com.apple.springboard: Foo (com.example.foo 1.2): EXC_BAD_ACCESS (SIGSEGV) in Foo.dylib (-[FooView layoutSubviews] + 16)
-com.example.app: no single tweak to blame (loaded: Bar, Foo): EXC_BAD_ACCESS (SIGSEGV) in Example (-[ExampleModel load] + 0)
+com.apple.springboard: suspected Foo (com.example.foo 1.2): EXC_BAD_ACCESS (SIGSEGV) in Foo.dylib (-[FooView layoutSubviews] + 16)
+com.example.app: no tweak suspected (loaded: Bar, Foo): EXC_BAD_ACCESS (SIGSEGV) in Example (-[ExampleModel load] + 0)
 ```
 
 The log keeps the 50 newest entries and deletes the copies of older ones,
 and `burrowctl clear-crashes` empties it when the person asks.
 Each crash is recorded once. Nothing leaves the device by itself.
-`burrowctl json` gives the ten newest crashes with a tweak to blame to the
+`burrowctl json` gives the ten newest crashes with a suspect to the
 package manager, with the exception and the crashed thread's frames, each
 image named by its file name and never by its path (`crash_json.m`). A
 package manager may send one to the tweak's developer, only with the
@@ -225,12 +225,12 @@ burrowctl disable TWEAK [PROCESS]
                        turn a tweak off, in PROCESS or everywhere (root
                        only; Burrow's loader reads it)
 burrowctl json         the state above, the loader settings, the tweaks,
-                       the events and the newest crashes with a tweak to
-                       blame, as JSON for package managers
+                       the events and the newest crashes with a suspect,
+                       as JSON for package managers
 burrowctl why NAME     the newest crash report of the process NAME, among
                        the system's and the crash log's copies (or a
                        report file): the exception, the tweaks found, the
-                       one to blame, the tweak Burrow's loader was opening,
+                       suspect, the tweak Burrow's loader was opening,
                        the images on the stacks that are not Apple's, and
                        the crashed thread
 burrowctl tweaks       every tweak: its package, what its filter is for,

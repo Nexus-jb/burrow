@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Finds the tweaks in a crash report and the one to blame for the crash.
+// Finds the tweaks in a crash report and the one the crash points to, the
+// suspect. A suspect is where the crash happened, not proof of its cause.
 // Safe Mode and the crash log both use it. See docs/safe-mode.md.
 
 #import <Foundation/Foundation.h>
@@ -15,7 +16,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly, copy) NSArray<NSString *> *tweaks;
 // Where each of those tweaks is on disk, when known.
 @property (nonatomic, readonly, copy) NSDictionary<NSString *, NSString *> *tweakPaths;
-// The tweak to blame, or nil.
+// The suspect, or nil. (The name is kept for compatibility.)
 @property (nonatomic, readonly, copy, nullable) NSString *culprit;
 @property (nonatomic, readonly, nullable) BurrowCrashFrame *culpritFrame;
 // One line for people: what happened and where.
