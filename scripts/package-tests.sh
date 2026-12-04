@@ -150,7 +150,8 @@ if [ "${1:-}" = probe ]; then
     before_events=$(burrowctl events | grep -c "$turned_off")
     crash=1
     while [ "$crash" -le 3 ]; do
-        before=$(burrowctl crashes 1)
+        # The whole log: two crashes in the same minute read the same.
+        before=$(burrowctl crashes 50)
         echo "Crashing burrow-crash-probe on purpose ($crash of 3)..."
         @JB@/usr/libexec/burrow-tests/burrow-crash-probe
         if [ $? = 1 ]; then
@@ -164,8 +165,9 @@ if [ "${1:-}" = probe ]; then
         i=0
         while [ "$i" -lt 30 ]; do
             sleep 2
-            latest=$(burrowctl crashes 1)
-            if [ "$latest" != "$before" ] && printf '%s\n' "$latest" | grep -q BurrowCrashProbe; then
+            log=$(burrowctl crashes 50)
+            latest=$(printf '%s\n' "$log" | head -n 1)
+            if [ "$log" != "$before" ] && printf '%s\n' "$latest" | grep -q BurrowCrashProbe; then
                 echo "$latest"
                 logged=yes
                 break
