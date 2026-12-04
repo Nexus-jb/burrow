@@ -106,11 +106,12 @@ Depends: firmware (>= 15.0)
 Maintainer: Ultra Team
 Author: Ultra Team
 Homepage: https://github.com/Nexus-jb/burrow
-Description: Tweak injection platform (development build)
- This development build keeps a crash log of every crash with tweaks
- loaded and names the tweak to blame. The jailbreak's own tweak loader
- keeps loading tweaks until "burrowctl loader burrow" switches to Burrow's,
- and "burrowctl loader ellekit" switches back. Run burrowctl status.
+Description: Tweak injection platform
+ Burrow keeps a crash log of every crash with tweaks loaded and names the
+ tweak to blame. Its Safe Mode turns that tweak off in the app it crashed,
+ and nowhere else. The jailbreak's own tweak loader keeps loading tweaks
+ until "burrowctl loader burrow" switches to Burrow's, and
+ "burrowctl loader ellekit" switches back. Run burrowctl status.
 CONTROL
 
 # The preinst refuses chips older than the A12. It is written for /var/jb;
