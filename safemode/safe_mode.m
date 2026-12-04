@@ -357,8 +357,8 @@ static void keep_last(NSMutableArray *list, NSUInteger count) {
             changed = YES;
             NSString *reason = [tweak isEqualToString:suspect]
                                    ? repeated
-                                   : [NSString stringWithFormat:@"from the same package as %@ (%@), which %@", suspect,
-                                                                package, repeated];
+                                   : [NSString stringWithFormat:@"in the same package as %@ (%@), and the process %@",
+                                                                suspect, package, repeated];
             NSMutableDictionary *record = [NSMutableDictionary dictionaryWithDictionary:@{
                 BurrowSafeModeEventDate : date,
                 BurrowSafeModeEventProcess : process,
