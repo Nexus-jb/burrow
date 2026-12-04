@@ -44,9 +44,10 @@ works on real devices.
 iOS 15 and later. Rootful jailbreaks are not planned for 1.0.
 [docs/loader.md](docs/loader.md#roothide) explains what differs on RootHide.
 
-Each release candidate is tested on these devices, with `burrow-tests`, a
-userspace reboot with Burrow's loader and hooking engine, and a tweak that
-crashes SpringBoard on purpose (`sudo burrow-tests springboard`):
+The release candidates run on these devices, and `burrow-tests` passes on
+each. On both iPhones they are also tested through a userspace reboot with
+Burrow's loader and hooking engine, and with a tweak that crashes SpringBoard
+on purpose (`sudo burrow-tests springboard`):
 
 | Device                | Chip | iOS           | Jailbreak             |
 | --------------------- | ---- | ------------- | --------------------- |
