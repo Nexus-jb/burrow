@@ -248,6 +248,8 @@ static void test_fixtures(NSString *fixtures, NSString *scratch) {
     NSDictionary *helper = safe_mode.events.lastObject;
     CHECK([helper[BurrowSafeModeEventTweak] isEqualToString:@"FooHelper"]);
     CHECK([helper[BurrowSafeModeEventPackage] isEqualToString:@"com.example.foo"]);
+    CHECK([helper[BurrowSafeModeEventSuspect] isEqualToString:@"Foo"]);
+    CHECK([event[BurrowSafeModeEventSuspect] isEqualToString:@"Foo"]);
     CHECK([helper[BurrowSafeModeEventReason]
         hasPrefix:@"in the same package as Foo (com.example.foo), and the process crashed 3 times"]);
     NSDictionary *loader = read_plist(settings);

@@ -40,6 +40,7 @@ extern NSString *const BurrowSafeModeEventTweak;    // tweak name, or "*" for ev
 extern NSString *const BurrowSafeModeEventReason;   // one line for people
 extern NSString *const BurrowSafeModeEventReport;   // the crash report's file name
 extern NSString *const BurrowSafeModeEventPackage;  // the suspect's package, when known
+extern NSString *const BurrowSafeModeEventSuspect;  // the tweak the repeated crash pointed to
 // "on" when a tweak was turned back on, "off" when someone turned it off;
 // absent when Safe Mode turned it off.
 extern NSString *const BurrowSafeModeEventAction;

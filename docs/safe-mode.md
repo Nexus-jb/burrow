@@ -146,7 +146,9 @@ Codling shows the tweaks, the settings and these events with `burrowctl
 json`, which prints one JSON object: the loader and engine in use, the
 guard's trial, whether the settings are valid, `DisabledTweaks` and
 `DisabledInProcesses`, every tweak with its filter and package, and the
-events, each with the package Safe Mode turned off when it knows it. Its `format` changes only when a key changes its meaning.
+events, each with the package Safe Mode turned off when it knows it, and
+the suspect the repeated crash pointed to, which is the same for every
+tweak of a package turned off together. Its `format` changes only when a key changes its meaning.
 
 The last 100 events are kept.
 

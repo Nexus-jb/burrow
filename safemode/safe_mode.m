@@ -16,6 +16,7 @@ NSString *const BurrowSafeModeEventReason = @"Reason";
 NSString *const BurrowSafeModeEventReport = @"Report";
 NSString *const BurrowSafeModeEventAction = @"Action";
 NSString *const BurrowSafeModeEventPackage = @"Package";
+NSString *const BurrowSafeModeEventSuspect = @"Suspect";
 
 static NSString *const BurrowSafeModeErrorDomain = @"BurrowSafeMode";
 static NSString *const AllTweaks = @"*";
@@ -365,6 +366,7 @@ static void keep_last(NSMutableArray *list, NSUInteger count) {
                 BurrowSafeModeEventTweak : tweak,
                 BurrowSafeModeEventReason : reason,
                 BurrowSafeModeEventReport : name,
+                BurrowSafeModeEventSuspect : suspect,
             }];
             if (package) {
                 record[BurrowSafeModeEventPackage] = package;

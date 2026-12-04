@@ -990,6 +990,8 @@ static int json_report(BurrowServicePaths *paths) {
             @"action" : [action isKindOfClass:[NSString class]] ? action : @"safe-mode",
             @"package" : [event[BurrowSafeModeEventPackage] isKindOfClass:[NSString class]] ? event[BurrowSafeModeEventPackage]
                                                                                             : [NSNull null],
+            @"suspect" : [event[BurrowSafeModeEventSuspect] isKindOfClass:[NSString class]] ? event[BurrowSafeModeEventSuspect]
+                                                                                            : [NSNull null],
             @"text" : [BurrowSafeMode describeEvent:event],
         }];
     }
