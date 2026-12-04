@@ -2,8 +2,9 @@
 
 A modern, open-source tweak injection platform for jailbroken iOS.
 
-> **Status: early development.** Burrow is not ready for everyday use yet.
-> Version 1.0 will follow a closed and a public beta.
+> **Status: release candidates.** Version 0.1.0 release candidates run on the
+> devices listed under [Supported jailbreaks](#supported-jailbreaks). Version
+> 1.0 will follow a closed and a public beta.
 
 Burrow loads tweaks into apps and system processes on jailbroken iPhones and
 iPads. It is designed as a drop-in replacement for the injection libraries
@@ -40,13 +41,22 @@ works on real devices.
 | rootless | `iphoneos-arm64`     | Dopamine                             |
 | roothide | `iphoneos-arm64e`    | Dopamine (RootHide)                  |
 
-iOS 15 and later. Rootful jailbreaks are not planned for 1.0. The
-development packages are built for both schemes. The RootHide package is
-built and tested on a stand-in for RootHide's hidden root, and is next to be
-tried on a RootHide device; [docs/loader.md](docs/loader.md#roothide)
-explains what differs there.
+iOS 15 and later. Rootful jailbreaks are not planned for 1.0.
+[docs/loader.md](docs/loader.md#roothide) explains what differs on RootHide.
 
-Devices with an Apple A12 chip or newer: iPhone XS, iPhone XR and later.
+The release candidates run on these devices, and `burrow-tests` passes on
+each. On both iPhones they are also tested through a userspace reboot with
+Burrow's loader and hooking engine, and with a tweak that crashes SpringBoard
+on purpose (`sudo burrow-tests springboard`):
+
+| Device                | Chip | iOS           | Jailbreak             |
+| --------------------- | ---- | ------------- | --------------------- |
+| iPhone XS Max         | A12  | 18.1.1        | RootHide              |
+| iPhone 14 Pro Max     | A16  | 16.3.1        | Dopamine (rootless)   |
+| iPad (8th generation) | A12  | iPadOS 17.5.1 | Dopamine 3 (rootless) |
+
+Devices with an Apple A12 chip or newer: iPhone XS, iPhone XR and later,
+and the iPads with an A12 chip or newer.
 These are the arm64e chips, with pointer authentication. The package
 refuses to install on older chips. Burrow is still built for arm64 as well,
 because apps that are built for arm64 run as arm64 on these devices too, and
@@ -75,16 +85,22 @@ with Xcode, ldid and dpkg, install it, and run `burrow-tests` on the device:
 make ios-tests-package PACKAGE_VERSION=0.0.0~dev.1
 ```
 
-### Development builds on a device
+### Packages for a device
 
 Every CI run builds two packages for a jailbroken device, each for rootless
-jailbreaks (`iphoneos-arm64`) and for RootHide (`iphoneos-arm64e`):
+jailbreaks (`iphoneos-arm64`) and for RootHide (`iphoneos-arm64e`). The
+release candidates are on the
+[Releases](https://github.com/Nexus-jb/burrow/releases) page.
 
-- `com.nexusjb.burrow`, Burrow itself. For now it installs beside the
-  jailbreak's own tweak loader and changes nothing the system uses: its
-  daemon keeps the crash log. Run `burrowctl status` to see what it does.
+- `com.nexusjb.burrow`, Burrow itself. It installs beside the jailbreak's own
+  tweak loader, which keeps loading tweaks until `burrowctl loader burrow`
+  switches to Burrow's loader and hooking engine; `burrowctl loader ellekit`
+  switches back. Its daemon keeps the crash log and runs Safe Mode. Run
+  `burrowctl status` to see what it does.
 - `com.nexusjb.burrow-tests`, the tests. Run `burrow-tests` to run them all,
-  or `burrow-tests probe` to check the daemon.
+  `sudo burrow-tests probe` to check the daemon, or
+  `sudo burrow-tests springboard` to watch Safe Mode turn off a tweak that
+  crashes SpringBoard.
 
 To build them on a Mac with Xcode, ldid and dpkg:
 

@@ -13,10 +13,10 @@ developers.
 ## Before you start
 
 - A rootless or RootHide jailbreak on iOS 15 or later, on an A12 chip or
-  newer. The RootHide package is next to be tried on a device. On RootHide
-  every `/var/jb` path below is the same path in its hidden root.
-- Install Burrow. It changes nothing yet: its daemon, `burrowd`, keeps the
-  crash log.
+  newer. On RootHide every `/var/jb` path below is the same path in its
+  hidden root.
+- Install Burrow. It changes nothing until you switch: its daemon,
+  `burrowd`, keeps the crash log.
 - Optionally, run `burrowctl check` as root. It reads every tweak and lists:
   - the hooking functions they use, and whether Burrow's engine has each
     one;
