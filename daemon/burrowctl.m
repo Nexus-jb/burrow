@@ -122,14 +122,14 @@ static int status(BurrowServicePaths *paths) {
     }
 
     NSArray *entries = crash_entries(paths);
-    NSUInteger blamed = 0;
+    NSUInteger suspected = 0;
     for (NSDictionary *entry in entries) {
         if (entry[BurrowCrashLogTweak]) {
-            blamed++;
+            suspected++;
         }
     }
-    print([NSString stringWithFormat:@"Crash log:       %lu crashes with tweaks loaded, %lu with a tweak to blame",
-                                     (unsigned long)entries.count, (unsigned long)blamed]);
+    print([NSString stringWithFormat:@"Crash log:       %lu crashes with tweaks loaded, %lu with a suspected tweak",
+                                     (unsigned long)entries.count, (unsigned long)suspected]);
     NSDate *since = BurrowLoaderActiveSince();
     if (since) {
         NSUInteger off = 0;
@@ -137,7 +137,8 @@ static int status(BurrowServicePaths *paths) {
             // Safe Mode's own events have no action.
             off += event[BurrowSafeModeEventAction] == nil;
         }
-        print([NSString stringWithFormat:@"Safe Mode:       on since %@, turned tweaks off %lu times (burrowctl events)",
+        print([NSString stringWithFormat:@"Safe Mode:       on since %@ (experimental), turned tweaks off %lu times "
+                                         @"(burrowctl events)",
                                          format_date(since), (unsigned long)off]);
     } else {
         print(@"Safe Mode:       off until Burrow's loader loads the tweaks");
@@ -352,7 +353,7 @@ static int why(BurrowServicePaths *paths, NSString *what) {
     BurrowCrashAnalysis *analysis = [analyzer analyzeReport:report];
     print([NSString stringWithFormat:@"Tweaks:    %@", analysis.tweaks.count ? [analysis.tweaks componentsJoinedByString:@", "]
                                                                             : @"none loaded"]);
-    print([NSString stringWithFormat:@"To blame:  %@", analysis.culprit ?: @"no single tweak"]);
+    print([NSString stringWithFormat:@"Suspect:   %@", analysis.culprit ?: @"none"]);
     if (report.burrowLoadingTweak) {
         print([NSString stringWithFormat:@"Loading:   %@ (Burrow's loader was opening it)", report.burrowLoadingTweak]);
     }
@@ -526,7 +527,7 @@ static int loader(NSString *which) {
         }
         print(@"Burrow's loader now loads tweaks into new processes.");
         print([NSString stringWithFormat:@"Until %@, burrowd goes back to ElleKit's loader by itself if SpringBoard "
-                                         @"crashes twice, and at any time if a process crashes inside Burrow's loader with no tweak to blame.",
+                                         @"crashes twice, and at any time if a process crashes inside Burrow's loader with no tweak suspected.",
                                          format_date(until)]);
         print(@"Respring to load SpringBoard with it: killall SpringBoard");
         return 0;
@@ -617,7 +618,7 @@ static int tweaks_report(BurrowServicePaths *paths) {
             }
         }
     }
-    // The crash log, per tweak to blame.
+    // The crash log, per suspect.
     NSMutableDictionary<NSString *, NSMutableArray<NSDictionary *> *> *crashes = [NSMutableDictionary dictionary];
     for (NSDictionary *entry in crash_entries(paths)) {
         NSString *tweak = entry[BurrowCrashLogTweak];
@@ -746,7 +747,7 @@ static int engine(NSString *which) {
         print(@"Burrow's engine now hooks for the tweaks in new processes.");
         print([NSString stringWithFormat:@"Until %@, burrowd goes back to ElleKit's engine by itself if SpringBoard "
                                          @"crashes twice or a process crashes outside any image, and at any time if a "
-                                         @"process crashes inside Burrow's engine with no tweak to blame.",
+                                         @"process crashes inside Burrow's engine with no tweak suspected.",
                                          format_date(until)]);
         print(@"Respring to load SpringBoard with it: killall SpringBoard");
         return 0;
@@ -987,12 +988,16 @@ static int json_report(BurrowServicePaths *paths) {
             @"process" : [event[BurrowSafeModeEventProcess] isKindOfClass:[NSString class]] ? event[BurrowSafeModeEventProcess] : @"",
             @"tweak" : [event[BurrowSafeModeEventTweak] isKindOfClass:[NSString class]] ? event[BurrowSafeModeEventTweak] : @"",
             @"action" : [action isKindOfClass:[NSString class]] ? action : @"safe-mode",
+            @"package" : [event[BurrowSafeModeEventPackage] isKindOfClass:[NSString class]] ? event[BurrowSafeModeEventPackage]
+                                                                                            : [NSNull null],
+            @"suspect" : [event[BurrowSafeModeEventSuspect] isKindOfClass:[NSString class]] ? event[BurrowSafeModeEventSuspect]
+                                                                                            : [NSNull null],
             @"text" : [BurrowSafeMode describeEvent:event],
         }];
     }
     report[@"events"] = events;
 
-    // The newest crashes with a tweak to blame, for the package manager to
+    // The newest crashes with a suspect, for the package manager to
     // show and, with the person's consent, send to the tweak's developer.
     BurrowCrashAnalyzer *analyzer = [[BurrowCrashAnalyzer alloc] initWithTweakDirectories:@[] jailbreakRoots:@[]];
     report[@"crashes"] = BurrowCrashJSONEntries(

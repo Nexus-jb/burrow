@@ -45,8 +45,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)resetGuard;
 
 // The same for the hooking engine, after Burrow's engine takes over: from
-// engineGuardSince on, a crash inside Burrow's engine with no tweak to
-// blame, in any process, sets engineGuardReason; and before
+// engineGuardSince on, a crash inside Burrow's engine with no suspect,
+// in any process, sets engineGuardReason; and before
 // engineTrialUntil, so does a crash in code outside any image, as in a
 // hook's trampoline, or SpringBoard crashing twice. The owner of the service
 // then returns to the jailbreak's own engine.

@@ -50,7 +50,7 @@ What changes:
 
 For the next 15 minutes, `burrowd` goes back to ElleKit's loader by itself
 if SpringBoard crashes twice. At any time, it also goes back when a process
-crashes inside Burrow's loader with no tweak to blame.
+crashes inside Burrow's loader with no tweak suspected.
 
 ## 2. Switch the hooking engine
 
@@ -69,7 +69,7 @@ not provide its functions.
 The engine has its own 15 minute trial. `burrowd` goes back to ElleKit's
 engine if SpringBoard crashes twice, or if a process crashes outside any
 library, as in a hook's trampoline. At any time, it also goes back when a
-process crashes inside Burrow's engine with no tweak to blame.
+process crashes inside Burrow's engine with no tweak suspected.
 
 ## Checking what is in use
 
@@ -139,8 +139,9 @@ they load today. These are the differences you may notice.
 ### Crashes
 
 While Burrow's loader opens your tweak, the thread is named
-`Burrow: loading <tweak>`. A crash in your constructor is therefore blamed
-on your tweak even before any of its code is on the stack. Safe Mode turns
-a crashing tweak off only in the process it crashed, so a crash in one app
-does not take your tweak out of SpringBoard. [safe-mode.md](safe-mode.md)
-explains how blame is decided.
+`Burrow: loading <tweak>`. A crash in your constructor therefore points to
+your tweak even before any of its code is on the stack. Safe Mode acts only
+when the same crash keeps coming back, and then turns your package off only
+in the process that crashed, so a crash in one app does not take your tweak
+out of SpringBoard. [safe-mode.md](safe-mode.md) explains how the suspect
+is found and when Safe Mode acts.

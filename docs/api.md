@@ -211,12 +211,16 @@ any of your code runs, still names your tweak.
 
 When a process crashes, Safe Mode reads the crash report and walks the
 crashed thread from the crash down. If your tweak is the first one it finds,
-within 12 frames of system and jailbreak code, Safe Mode turns your tweak
-off in that process only, and records why, with the report. It keeps
-running everywhere else. A tweak that only appears further down a backtrace
-is not blamed. The user sees the event in `burrowctl events` and in
-Codling, and can turn the tweak back on there or with `burrowctl enable`.
+within 12 frames of system and jailbreak code, your tweak is the suspect.
+One crash changes nothing. Only when the same crash, at the same place in
+your tweak, comes three times within ten minutes does Safe Mode turn off
+your package's tweaks in that process only, and record why, with the
+report. They keep running everywhere else. A tweak that only appears
+further down a backtrace is not suspected. The user sees the event in
+`burrowctl events` and in Codling, and can turn the tweaks back on there or
+with `burrowctl enable`.
 
 The crash log keeps every crash of a process that had tweaks loaded, with
-the tweak to blame and the package it came from. `burrowctl crashes` shows
-it. [safe-mode.md](safe-mode.md) explains how blame is decided.
+the suspected tweak and the package it came from. `burrowctl crashes` shows
+it. [safe-mode.md](safe-mode.md) explains how the suspect is found and
+when Safe Mode acts.

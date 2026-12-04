@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The crash log: every crash of a process with tweaks loaded, kept on the
-// device with the tweak to blame, the package it came from and a copy of
+// device with the suspect, the package it came from and a copy of
 // the crash report. See docs/safe-mode.md.
 
 #import <Foundation/Foundation.h>
@@ -16,7 +16,7 @@ NS_ASSUME_NONNULL_BEGIN
 extern NSString *const BurrowCrashLogDate;              // NSDate
 extern NSString *const BurrowCrashLogProcess;           // the executable's name
 extern NSString *const BurrowCrashLogBundleIdentifier;  // when the process has one
-extern NSString *const BurrowCrashLogTweak;             // the tweak to blame, when there is one
+extern NSString *const BurrowCrashLogTweak;             // the suspect, when there is one
 extern NSString *const BurrowCrashLogTweaks;            // every tweak loaded in the process
 extern NSString *const BurrowCrashLogPackages;          // tweak name -> package description
 extern NSString *const BurrowCrashLogReason;            // one line for people

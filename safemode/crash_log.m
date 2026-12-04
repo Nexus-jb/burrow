@@ -226,14 +226,14 @@ static NSError *crash_log_error(NSString *description) {
     NSString *tweak = entry[BurrowCrashLogTweak];
     if (!tweak) {
         NSArray *tweaks = entry[BurrowCrashLogTweaks];
-        return [NSString stringWithFormat:@"%@: no single tweak to blame (loaded: %@): %@", process,
+        return [NSString stringWithFormat:@"%@: no tweak suspected (loaded: %@): %@", process,
                                           [tweaks componentsJoinedByString:@", "], entry[BurrowCrashLogReason]];
     }
     NSDictionary *package = entry[BurrowCrashLogPackages][tweak];
     NSString *from = package ? [NSString stringWithFormat:@" (%@ %@)", package[BurrowPackageIdentifier],
                                                           package[BurrowPackageVersion]]
                              : @"";
-    return [NSString stringWithFormat:@"%@: %@%@: %@", process, tweak, from, entry[BurrowCrashLogReason]];
+    return [NSString stringWithFormat:@"%@: suspected %@%@: %@", process, tweak, from, entry[BurrowCrashLogReason]];
 }
 
 @end

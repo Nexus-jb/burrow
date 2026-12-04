@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The crash log as burrowctl json gives it to package managers: the crashes
-// with a tweak to blame, so that a package manager can show them and, with
+// with a suspect, so that a package manager can show them and, with
 // the person's consent, send one to the tweak's developer. Nothing here
 // leaves the device. See docs/safe-mode.md.
 
@@ -22,7 +22,7 @@ extern const NSUInteger BurrowCrashJSONMessageLimit;
 // empty. Images are named by file name, never by path.
 NSDictionary *BurrowCrashJSONEntry(NSDictionary *entry, BurrowCrashReport *_Nullable report);
 
-// The newest entries with a tweak to blame, newest first, at most limit.
+// The newest entries with a suspect, newest first, at most limit.
 NSArray<NSDictionary *> *BurrowCrashJSONEntries(BurrowCrashLog *log, NSUInteger limit);
 
 NS_ASSUME_NONNULL_END
