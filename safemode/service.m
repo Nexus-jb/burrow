@@ -171,14 +171,15 @@ static BOOL outside_images(BurrowCrashFrame *frame) {
     BurrowCrashAnalyzer *analyzer =
         [[BurrowCrashAnalyzer alloc] initWithTweakDirectories:_paths.tweakDirectories
                                                jailbreakRoots:_paths.jailbreakRoots];
-    BurrowCrashLog *log = [[BurrowCrashLog alloc]
-        initWithDirectory:_paths.crashLogDirectory
-                 analyzer:analyzer
-                 packages:[[BurrowPackageIndex alloc] initWithDpkgDirectory:_paths.dpkgDirectory
-                                                                 listRoot:_paths.dpkgListRoot]];
+    BurrowPackageIndex *packages = [[BurrowPackageIndex alloc] initWithDpkgDirectory:_paths.dpkgDirectory
+                                                                           listRoot:_paths.dpkgListRoot];
+    BurrowCrashLog *log = [[BurrowCrashLog alloc] initWithDirectory:_paths.crashLogDirectory
+                                                           analyzer:analyzer
+                                                           packages:packages];
     BurrowSafeMode *safe_mode = [[BurrowSafeMode alloc] initWithAnalyzer:analyzer
                                                             settingsPath:_paths.settingsPath
                                                                statePath:_paths.safeModeStatePath];
+    safe_mode.packages = packages;
 
     // Oldest first, so the log keeps the order of the crashes.
     NSMutableArray<NSString *> *reports = [NSMutableArray array];
