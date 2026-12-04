@@ -26,6 +26,9 @@ extern NSString *const BurrowPackageVersion;
 // directory it links to.
 - (nullable NSDictionary<NSString *, NSString *> *)packageForLibrary:(NSString *)path;
 
+// Every library the installed package lists, by its path on disk as listed.
+- (NSArray<NSString *> *)librariesOfPackage:(NSString *)identifier;
+
 @end
 
 NS_ASSUME_NONNULL_END

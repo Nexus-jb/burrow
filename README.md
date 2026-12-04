@@ -25,8 +25,10 @@ works on real devices.
   property list filters tweaks ship today (bundles, executables and classes).
 - **Per-app control**, so you can turn tweaks off for a single app, such as a
   banking app.
-- **Smart Safe Mode.** When a tweak crashes SpringBoard, Burrow finds the tweak
-  responsible, turns off only that tweak, and tells you which one and why.
+- **Safe Mode (experimental).** Each crash shows the tweak it points to, as a
+  suspect only. When the same crash keeps coming back in a process, Burrow
+  turns off that tweak's package in that process only, and tells you which
+  and why; a crash loop with no clear suspect turns off every tweak there.
 - **Crash attribution.** Burrow records which tweak was involved in a crash, so
   that [Codling](https://github.com/Nexus-jb/codling) can send the report to the
   tweak's developer, only with your consent.

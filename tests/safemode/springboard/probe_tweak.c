@@ -6,8 +6,10 @@
 // springboard" arms it: the command writes BurrowSpringBoardProbe.armed next
 // to this library as root, posts NOTIFICATION, and removes the file again.
 // Then, five seconds later, the tweak crashes SpringBoard in its own code,
-// so that Safe Mode blames it. Only root can arm it, an armed file older
-// than two minutes is ignored, and each arming crashes SpringBoard once.
+// at the same place every time, so that the crash points to it. Safe Mode
+// turns it off on the third such crash within ten minutes. Only root can arm
+// it, an armed file older than two minutes is ignored, and each arming
+// crashes SpringBoard once.
 
 #include <dispatch/dispatch.h>
 #include <dlfcn.h>

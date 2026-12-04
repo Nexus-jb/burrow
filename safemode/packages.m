@@ -17,6 +17,7 @@ NSString *const BurrowPackageVersion = @"Version";
     NSDictionary<NSString *, NSString *> *_entryOwners;                    // the same, directory links followed
     NSDictionary<NSString *, NSString *> *_fileOwners;                     // the same, every link followed
     NSDictionary<NSString *, NSDictionary<NSString *, NSString *> *> *_packages;  // installed packages
+    NSDictionary<NSString *, NSArray<NSString *> *> *_libraries;           // package -> library paths
 }
 
 - (instancetype)initWithDpkgDirectory:(NSString *)directory {
@@ -69,6 +70,7 @@ static BOOL is_link(NSString *path) {
     NSMutableDictionary *owners = [NSMutableDictionary dictionary];
     NSMutableDictionary *entryOwners = [NSMutableDictionary dictionary];
     NSMutableDictionary *fileOwners = [NSMutableDictionary dictionary];
+    NSMutableDictionary<NSString *, NSMutableArray<NSString *> *> *libraries = [NSMutableDictionary dictionary];
     NSMutableDictionary<NSString *, NSString *> *directories = [NSMutableDictionary dictionary];
     NSString *info = [_directory stringByAppendingPathComponent:@"info"];
     NSString *listRoot = _listRoot;
@@ -88,6 +90,10 @@ static BOOL is_link(NSString *path) {
             }
             NSString *line = [listRoot stringByAppendingString:listed];
             owners[line] = package;
+            if (!libraries[package]) {
+                libraries[package] = [NSMutableArray array];
+            }
+            [libraries[package] addObject:line];
             entryOwners[entry_path(line, directories)] = package;
             // When a link and its target are both listed, the package that
             // lists the target owns the file.
@@ -100,6 +106,7 @@ static BOOL is_link(NSString *path) {
     _owners = owners;
     _entryOwners = entryOwners;
     _fileOwners = fileOwners;
+    _libraries = libraries;
 }
 
 // Reads the installed packages from the status file: stanzas of
@@ -145,6 +152,14 @@ static BOOL is_link(NSString *path) {
     // the file a link leads to.
     NSString *package = _owners[path] ?: _entryOwners[entry_path(path, nil)] ?: _fileOwners[file_path(path, nil)];
     return package ? _packages[package] : nil;
+}
+
+- (NSArray<NSString *> *)librariesOfPackage:(NSString *)identifier {
+    if (!_owners) {
+        [self readOwners];
+        [self readPackages];
+    }
+    return _libraries[identifier] ?: @[];
 }
 
 @end

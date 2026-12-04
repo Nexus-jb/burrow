@@ -129,8 +129,10 @@ if [ "${1:-}" = springboard ]; then
     rm -f "$armed"
     [ "$posted" = 0 ] || exit 1
     echo "SpringBoard crashes in about two seconds, in BurrowSpringBoardProbe."
-    echo "Safe Mode should turn the probe off in SpringBoard only. Then see"
-    echo "Codling (System, Burrow) or run: burrowctl crashes 1"
+    echo "Safe Mode acts only when the same crash comes 3 times within 10 minutes:"
+    echo "run this command again each time SpringBoard has restarted, 3 times in all."
+    echo "After the third, Safe Mode should turn the probe off in SpringBoard only."
+    echo "Then see Codling (System, Burrow) or run: burrowctl events"
     exit 0
 fi
 if [ "${1:-}" = probe ]; then
@@ -138,35 +140,62 @@ if [ "${1:-}" = probe ]; then
         echo "Install the Burrow package (com.nexusjb.burrow) first."
         exit 1
     fi
-    # Each run that passes ends with Safe Mode turning the probe tweak off
-    # in burrow-crash-probe, as it should. Run as root, the command turns it
-    # back on first, so that it can run again.
+    # Safe Mode turns the probe tweak off in burrow-crash-probe when the
+    # same crash comes three times, as it should. Run as root, the command
+    # turns it back on first, so that it can run again.
     if [ "$(id -u)" = 0 ]; then
         burrowctl enable BurrowCrashProbe burrow-crash-probe >/dev/null 2>&1
     fi
-    before=$(burrowctl crashes 1)
-    echo "Crashing burrow-crash-probe on purpose..."
-    @JB@/usr/libexec/burrow-tests/burrow-crash-probe
-    if [ $? = 1 ]; then
-        # The program ran to its end: no tweak loader loaded the probe.
-        echo "Probe: the probe tweak did not load, so nothing crashed. If an earlier run passed,"
-        echo "Safe Mode turned it off in burrow-crash-probe, as it should; run the probe with sudo,"
-        echo "which turns it back on first: sudo burrow-tests probe"
-        exit 1
+    turned_off='turned off BurrowCrashProbe in burrow-crash-probe'
+    before_events=$(burrowctl events | grep -c "$turned_off")
+    crash=1
+    while [ "$crash" -le 3 ]; do
+        before=$(burrowctl crashes 1)
+        echo "Crashing burrow-crash-probe on purpose ($crash of 3)..."
+        @JB@/usr/libexec/burrow-tests/burrow-crash-probe
+        if [ $? = 1 ]; then
+            # The program ran to its end: no tweak loader loaded the probe.
+            echo "Probe: the probe tweak did not load, so nothing crashed. If an earlier run passed,"
+            echo "Safe Mode turned it off in burrow-crash-probe, as it should; run the probe with sudo,"
+            echo "which turns it back on first: sudo burrow-tests probe"
+            exit 1
+        fi
+        logged=no
+        i=0
+        while [ "$i" -lt 30 ]; do
+            sleep 2
+            latest=$(burrowctl crashes 1)
+            if [ "$latest" != "$before" ] && printf '%s\n' "$latest" | grep -q BurrowCrashProbe; then
+                echo "$latest"
+                logged=yes
+                break
+            fi
+            i=$((i + 1))
+        done
+        if [ "$logged" = no ]; then
+            echo "Probe: burrowd did not log the crash within 60 seconds"
+            burrowctl status
+            exit 1
+        fi
+        crash=$((crash + 1))
+    done
+    echo "Probe: burrowd logged the 3 crashes, each pointing to the probe tweak"
+    if ! burrowctl status | grep -Eq '^Tweak loader: +Burrow$'; then
+        echo "Probe: Safe Mode works with Burrow's loader only, so it was not checked"
+        exit 0
     fi
     i=0
-    while [ "$i" -lt 30 ]; do
-        sleep 2
-        latest=$(burrowctl crashes 1)
-        if [ "$latest" != "$before" ] && printf '%s\n' "$latest" | grep -q BurrowCrashProbe; then
-            echo "$latest"
-            echo "Probe: burrowd logged the crash and blamed the probe tweak"
+    while [ "$i" -lt 15 ]; do
+        if [ "$(burrowctl events | grep -c "$turned_off")" -gt "$before_events" ]; then
+            burrowctl events | grep "$turned_off" | tail -n 1
+            echo "Probe: Safe Mode turned the probe tweak off after the third crash"
             exit 0
         fi
+        sleep 2
         i=$((i + 1))
     done
-    echo "Probe: burrowd did not log the crash within 60 seconds"
-    burrowctl status
+    echo "Probe: Safe Mode did not turn the probe tweak off within 30 seconds"
+    burrowctl events | tail -n 3
     exit 1
 fi
 failed=0

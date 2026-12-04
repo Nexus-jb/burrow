@@ -89,6 +89,46 @@ static void write_plist(id plist, NSString *path) {
     [data writeToFile:path atomically:YES];
 }
 
+// A copy of a fixture as another crash of the same kind: a new incident, a
+// given time after the original, and any other text replaced.
+static NSString *repeat_fixture(NSString *fixtures, NSString *name, NSString *directory, NSTimeInterval later,
+                                NSDictionary<NSString *, NSString *> *replacements) {
+    static unsigned copies;
+    copies++;
+    NSMutableString *text = [[NSString stringWithContentsOfFile:[fixtures stringByAppendingPathComponent:name]
+                                                       encoding:NSUTF8StringEncoding
+                                                          error:NULL] mutableCopy];
+    NSDateFormatter *formatter = [[NSDateFormatter alloc] init];
+    formatter.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+    formatter.timeZone = [NSTimeZone timeZoneForSecondsFromGMT:-5 * 3600];
+    formatter.dateFormat = @"yyyy-MM-dd HH:mm:ss.SSSS Z";
+    NSString *stamp = [formatter stringFromDate:[fixture(fixtures, name).date dateByAddingTimeInterval:later]];
+    NSDictionary<NSString *, NSString *> *fields = @{
+        @"\"timestamp\":\"[^\"]*\"" : [NSString stringWithFormat:@"\"timestamp\":\"%@\"", stamp],
+        @"\"captureTime\" *: *\"[^\"]*\"" : [NSString stringWithFormat:@"\"captureTime\": \"%@\"", stamp],
+        @"\"incident_id\":\"[^\"]*\"" :
+            [NSString stringWithFormat:@"\"incident_id\":\"22222222-2222-3333-4444-%012u\"", copies],
+    };
+    for (NSString *pattern in fields) {
+        NSRegularExpression *expression = [NSRegularExpression regularExpressionWithPattern:pattern options:0 error:NULL];
+        [expression replaceMatchesInString:text
+                                   options:0
+                                     range:NSMakeRange(0, text.length)
+                              withTemplate:[NSRegularExpression escapedTemplateForString:fields[pattern]]];
+    }
+    for (NSString *original in replacements) {
+        CHECK([text rangeOfString:original].location != NSNotFound);
+        [text replaceOccurrencesOfString:original
+                              withString:replacements[original]
+                                 options:0
+                                   range:NSMakeRange(0, text.length)];
+    }
+    NSString *copy = [NSString stringWithFormat:@"%@-%u.ips", name.stringByDeletingPathExtension, copies];
+    [[NSFileManager defaultManager] createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:NULL];
+    CHECK([text writeToFile:[directory stringByAppendingPathComponent:copy] atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
+    return copy;
+}
+
 static void test_fixtures(NSString *fixtures, NSString *scratch) {
     NSString *settings = [scratch stringByAppendingPathComponent:@"loader.plist"];
     NSString *state = [scratch stringByAppendingPathComponent:@"safe-mode.plist"];
@@ -142,47 +182,144 @@ static void test_fixtures(NSString *fixtures, NSString *scratch) {
     CHECK([loading.reason isEqualToString:@"EXC_BAD_ACCESS (SIGBUS) while Gamma was being loaded in dyld "
                                           @"(dyld4::APIs::dlopen_from(char const*, int, void*) + 8)"]);
 
-    // A tweak at the crash site is turned off in that process only.
-    NSDictionary *event = nil;
-    CHECK(handle(safe_mode, fixtures, @"segv.ips", &event) == BurrowSafeModeTurnedOffTweak);
-    CHECK([event[BurrowSafeModeEventTweak] isEqualToString:@"Foo"]);
-    CHECK([event[BurrowSafeModeEventReason]
-        isEqualToString:@"EXC_BAD_ACCESS (SIGSEGV) in Foo.dylib (-[FooView layoutSubviews] + 16)"]);
-    CHECK([[BurrowSafeMode describeEvent:event]
-        isEqualToString:@"turned off Foo in com.apple.springboard: EXC_BAD_ACCESS (SIGSEGV) in Foo.dylib "
-                        @"(-[FooView layoutSubviews] + 16)"]);
-    NSDictionary *loader = read_plist(settings);
-    CHECK([loader[@"DisabledTweaks"] isEqual:@[ @"Old" ]]);
-    CHECK([loader[@"DisabledInProcesses"][@"com.apple.springboard"] isEqual:(@[ @"Baz", @"Foo" ])]);
+    // Foo's package installs a second tweak, FooHelper, and a library
+    // outside the tweak directory.
+    NSString *dpkg = [scratch stringByAppendingPathComponent:@"fixtures-dpkg"];
+    [[NSFileManager defaultManager] createDirectoryAtPath:[dpkg stringByAppendingPathComponent:@"info"]
+                              withIntermediateDirectories:YES
+                                               attributes:nil
+                                                    error:NULL];
+    [@"/var/jb/usr/lib/TweakInject/Foo.dylib\n/var/jb/usr/lib/TweakInject/Foo.plist\n"
+     @"/var/jb/usr/lib/TweakInject/FooHelper.dylib\n/var/jb/usr/lib/libfoo.dylib\n"
+        writeToFile:[dpkg stringByAppendingPathComponent:@"info/com.example.foo.list"]
+         atomically:YES
+           encoding:NSUTF8StringEncoding
+              error:NULL];
+    [@"/var/jb/usr/lib/TweakInject/Bar.dylib\n" writeToFile:[dpkg stringByAppendingPathComponent:@"info/com.example.bar.list"]
+                                                 atomically:YES
+                                                   encoding:NSUTF8StringEncoding
+                                                      error:NULL];
+    [@"Package: com.example.foo\nStatus: install ok installed\nVersion: 1.2\n\n"
+     @"Package: com.example.bar\nStatus: install ok installed\nVersion: 2.0\n"
+        writeToFile:[dpkg stringByAppendingPathComponent:@"status"]
+         atomically:YES
+           encoding:NSUTF8StringEncoding
+              error:NULL];
+    safe_mode.packages = [[BurrowPackageIndex alloc] initWithDpkgDirectory:dpkg];
+    NSString *repeats = [scratch stringByAppendingPathComponent:@"repeats"];
+    NSDictionary *springboard_before = read_plist(settings);
 
-    // The same report again changes nothing.
+    // One crash at a tweak only makes it suspected: nothing is turned off.
+    NSDictionary *event = nil;
+    CHECK(handle(safe_mode, fixtures, @"segv.ips", &event) == BurrowSafeModeSuspected);
+    CHECK(event == nil);
+    CHECK([read_plist(settings) isEqual:springboard_before]);
+
+    // The same report again counts once.
     CHECK(handle(safe_mode, fixtures, @"segv.ips", &event) == BurrowSafeModeAlreadyHandled);
     CHECK(event == nil);
-    CHECK([read_plist(settings) isEqual:loader]);
 
-    // An uncaught exception is blamed on the tweak that threw it, past a
-    // library from the jailbreak.
-    CHECK(handle(safe_mode, fixtures, @"exception.ips", &event) == BurrowSafeModeTurnedOffTweak);
-    CHECK([event[BurrowSafeModeEventTweak] isEqualToString:@"Bar"]);
-    CHECK([event[BurrowSafeModeEventProcess] isEqualToString:@"com.example.app"]);
+    // A crash at another place in the same tweak is not the same crash, and
+    // the same crash in another process does not count either.
+    NSDictionary *moved = @{ @"\"imageOffset\": 16256" : @"\"imageOffset\": 16320" };
+    NSDictionary *moved_again = @{ @"\"imageOffset\": 16256" : @"\"imageOffset\": 16384" };
+    NSDictionary *other_process = @{ @"\"com.apple.springboard\"" : @"\"com.example.board\"" };
+    CHECK(handle(safe_mode, repeats, repeat_fixture(fixtures, @"segv.ips", repeats, 150, moved), &event) ==
+          BurrowSafeModeSuspected);
+    CHECK(handle(safe_mode, repeats, repeat_fixture(fixtures, @"segv.ips", repeats, 400, @{}), &event) ==
+          BurrowSafeModeSuspected);
+    CHECK(handle(safe_mode, repeats, repeat_fixture(fixtures, @"segv.ips", repeats, 500, other_process), &event) ==
+          BurrowSafeModeSuspected);
+    CHECK([read_plist(settings) isEqual:springboard_before]);
+
+    // The same crash, at the same place, a third time within ten minutes:
+    // Foo's package is turned off in that process, FooHelper with it.
+    CHECK(handle(safe_mode, repeats, repeat_fixture(fixtures, @"segv.ips", repeats, 550, @{}), &event) ==
+          BurrowSafeModeTurnedOffTweak);
+    CHECK([event[BurrowSafeModeEventTweak] isEqualToString:@"Foo"]);
+    CHECK([event[BurrowSafeModeEventProcess] isEqualToString:@"com.apple.springboard"]);
+    CHECK([event[BurrowSafeModeEventPackage] isEqualToString:@"com.example.foo"]);
     CHECK([event[BurrowSafeModeEventReason]
+        isEqualToString:@"crashed 3 times within 10 minutes, each time EXC_BAD_ACCESS (SIGSEGV) in Foo.dylib "
+                        @"(-[FooView layoutSubviews] + 16)"]);
+    CHECK([[BurrowSafeMode describeEvent:event]
+        isEqualToString:@"turned off Foo in com.apple.springboard: crashed 3 times within 10 minutes, each time "
+                        @"EXC_BAD_ACCESS (SIGSEGV) in Foo.dylib (-[FooView layoutSubviews] + 16)"]);
+    NSDictionary *helper = safe_mode.events.lastObject;
+    CHECK([helper[BurrowSafeModeEventTweak] isEqualToString:@"FooHelper"]);
+    CHECK([helper[BurrowSafeModeEventPackage] isEqualToString:@"com.example.foo"]);
+    CHECK([helper[BurrowSafeModeEventReason]
+        hasPrefix:@"in the same package as Foo (com.example.foo), and the process crashed 3 times"]);
+    NSDictionary *loader = read_plist(settings);
+    CHECK([loader[@"DisabledTweaks"] isEqual:@[ @"Old" ]]);
+    CHECK([loader[@"DisabledInProcesses"][@"com.apple.springboard"] isEqual:(@[ @"Baz", @"Foo", @"FooHelper" ])]);
+    CHECK(loader[@"DisabledInProcesses"][@"com.example.board"] == nil);
+
+    // Three crashes of one process within two minutes, at three places,
+    // turn every tweak off in it.
+    CHECK(handle(safe_mode, repeats, repeat_fixture(fixtures, @"segv.ips", repeats, 1000, moved), &event) ==
+          BurrowSafeModeSuspected);
+    CHECK(handle(safe_mode, repeats, repeat_fixture(fixtures, @"segv.ips", repeats, 1050, @{}), &event) ==
+          BurrowSafeModeSuspected);
+    CHECK(handle(safe_mode, repeats, repeat_fixture(fixtures, @"segv.ips", repeats, 1100, moved_again), &event) ==
+          BurrowSafeModeTurnedOffAll);
+    CHECK([event[BurrowSafeModeEventTweak] isEqualToString:@"*"]);
+    CHECK([event[BurrowSafeModeEventReason]
+        isEqualToString:@"crashed 3 times within 120 seconds, and not at the same place every time"]);
+    CHECK([[safe_mode turnOnTweak:@"*" inProcess:@"com.apple.springboard" error:NULL]
+        isEqualToArray:@[ @"com.apple.springboard" ]]);
+
+    // What a crash points to. An uncaught exception points to the tweak that
+    // threw it, past a library from the jailbreak.
+    BurrowCrashAnalyzer *pointer = [[BurrowCrashAnalyzer alloc]
+        initWithTweakDirectories:@[ @"/var/jb/usr/lib/TweakInject", [RealRoot stringByAppendingString:@"/usr/lib/TweakInject/"] ]
+                  jailbreakRoots:@[ @"/var/jb", RealRoot ]];
+    CHECK(handle(safe_mode, fixtures, @"exception.ips", &event) == BurrowSafeModeSuspected);
+    CHECK(handle(safe_mode, repeats, repeat_fixture(fixtures, @"exception.ips", repeats, 60, @{}), &event) ==
+          BurrowSafeModeSuspected);
+    // A third time within two minutes: the same crash comes first.
+    CHECK(handle(safe_mode, repeats, repeat_fixture(fixtures, @"exception.ips", repeats, 120, @{}), &event) ==
+          BurrowSafeModeTurnedOffTweak);
+    CHECK([event[BurrowSafeModeEventTweak] isEqualToString:@"Bar"]);
+    CHECK([event[BurrowSafeModeEventPackage] isEqualToString:@"com.example.bar"]);
+    CHECK([read_plist(settings)[@"DisabledInProcesses"][@"com.example.app"] isEqual:@[ @"Bar" ]]);
+    BurrowCrashAnalysis *thrown = [pointer analyzeReport:fixture(fixtures, @"exception.ips")];
+    CHECK([thrown.culprit isEqualToString:@"Bar"]);
+    CHECK([thrown.reason
         isEqualToString:@"uncaught NSRangeException (*** -[__NSArrayM objectAtIndex:]: index 5 beyond bounds "
                         @"[0 .. 2]) in Bar.dylib + 0x1a2c"]);
 
     // Newer reports put the exception in exceptionReason. The abort and
     // throw machinery above the tweak does not count towards the limit.
-    CHECK(handle(safe_mode, fixtures, @"exception-reason.ips", &event) == BurrowSafeModeTurnedOffTweak);
-    CHECK([event[BurrowSafeModeEventTweak] isEqualToString:@"Foo"]);
-    CHECK([event[BurrowSafeModeEventReason]
+    CHECK(handle(safe_mode, fixtures, @"exception-reason.ips", &event) == BurrowSafeModeSuspected);
+    BurrowCrashAnalysis *reasoned = [pointer analyzeReport:fixture(fixtures, @"exception-reason.ips")];
+    CHECK([reasoned.culprit isEqualToString:@"Foo"]);
+    CHECK([reasoned.reason
         isEqualToString:@"uncaught NSInvalidArgumentException (+[NSObject fooMissing]: unrecognized selector sent to "
                         @"class 0x1f0a) in Foo.dylib (-[FooController viewDidLoad] + 4)"]);
 
     // Older reports keep an uncaught exception's backtrace without its name.
-    CHECK(handle(safe_mode, fixtures, @"exception-unnamed.ips", &event) == BurrowSafeModeTurnedOffTweak);
-    CHECK([event[BurrowSafeModeEventReason]
+    CHECK(handle(safe_mode, fixtures, @"exception-unnamed.ips", &event) == BurrowSafeModeSuspected);
+    CHECK([[pointer analyzeReport:fixture(fixtures, @"exception-unnamed.ips")].reason
         isEqualToString:@"an uncaught exception (SIGABRT) in Bar.dylib + 0x1a2c"]);
 
-    // No blame when the app's own code or too many frames come first.
+    // A repeated crash at a tweak no package lists turns off that tweak
+    // alone. The crashes are more than two minutes apart, so the loop rule
+    // does not act first.
+    NSDictionary *lonely = @{
+        @"\"/var/jb/usr/lib/TweakInject/Bar.dylib\"" : @"\"/var/jb/usr/lib/TweakInject/Lonely.dylib\"",
+        @"\"Bar.dylib\"" : @"\"Lonely.dylib\"",
+    };
+    for (NSTimeInterval later = 100; later <= 400; later += 150) {
+        BurrowSafeModeAction repeated =
+            handle(safe_mode, repeats, repeat_fixture(fixtures, @"exception-unnamed.ips", repeats, later, lonely), &event);
+        CHECK(repeated == (later < 400 ? BurrowSafeModeSuspected : BurrowSafeModeTurnedOffTweak));
+    }
+    CHECK([event[BurrowSafeModeEventTweak] isEqualToString:@"Lonely"]);
+    CHECK(event[BurrowSafeModeEventPackage] == nil);
+    CHECK([read_plist(settings)[@"DisabledInProcesses"][@"com.example.third"] isEqual:@[ @"Lonely" ]]);
+
+    // No suspect when the app's own code or too many frames come first.
     CHECK(handle(safe_mode, fixtures, @"app-fault.ips", &event) == BurrowSafeModeNoCulprit);
     CHECK(event == nil);
     CHECK([read_plist(settings)[@"DisabledInProcesses"][@"com.example.app"] isEqual:@[ @"Bar" ]]);
@@ -192,20 +329,22 @@ static void test_fixtures(NSString *fixtures, NSString *scratch) {
     CHECK(handle(safe_mode, fixtures, @"no-tweaks.ips", &event) == BurrowSafeModeIgnored);
     CHECK(handle(safe_mode, fixtures, @"hang.ips", &event) == BurrowSafeModeIgnored);
 
-    // Three crashes in two minutes with nothing to blame turn every tweak
-    // off in that process. The deep crash was half an hour earlier.
+    // Three crashes in two minutes with no suspect turn every tweak off in
+    // that process. The deep crash was half an hour earlier.
     CHECK(handle(safe_mode, fixtures, @"loop1.ips", &event) == BurrowSafeModeNoCulprit);
     CHECK(handle(safe_mode, fixtures, @"loop2.ips", &event) == BurrowSafeModeNoCulprit);
     CHECK(handle(safe_mode, fixtures, @"loop3.ips", &event) == BurrowSafeModeTurnedOffAll);
     CHECK([event[BurrowSafeModeEventTweak] isEqualToString:@"*"]);
     CHECK([event[BurrowSafeModeEventProcess] isEqualToString:@"backboardd"]);
     CHECK([event[BurrowSafeModeEventReason]
-        isEqualToString:@"crashed 3 times within 120 seconds, and no single tweak was to blame"]);
+        isEqualToString:@"crashed 3 times within 120 seconds, and no tweak was suspected"]);
     CHECK([read_plist(settings)[@"DisabledInProcesses"][@"backboardd"] isEqual:@[ @"*" ]]);
 
+    // Foo, FooHelper, every tweak in SpringBoard and back on, Bar, Lonely
+    // and every tweak in backboardd.
     NSArray *events = safe_mode.events;
-    CHECK(events.count == 5);
-    CHECK([events.firstObject[BurrowSafeModeEventReport] isEqualToString:@"segv.ips"]);
+    CHECK(events.count == 7);
+    CHECK([events.firstObject[BurrowSafeModeEventTweak] isEqualToString:@"Foo"]);
     CHECK([events.lastObject[BurrowSafeModeEventTweak] isEqualToString:@"*"]);
 
     // Turning tweaks back on, wherever they are off or in one process,
@@ -213,6 +352,8 @@ static void test_fixtures(NSString *fixtures, NSString *scratch) {
     NSError *enable_error = nil;
     NSArray<NSString *> *changed = [safe_mode turnOnTweak:@"Foo" inProcess:nil error:&enable_error];
     CHECK([changed containsObject:@"com.apple.springboard"]);
+    CHECK([read_plist(settings)[@"DisabledInProcesses"][@"com.apple.springboard"] isEqual:(@[ @"Baz", @"FooHelper" ])]);
+    CHECK([[safe_mode turnOnTweak:@"FooHelper" inProcess:@"com.apple.springboard" error:&enable_error] count] == 1);
     CHECK([read_plist(settings)[@"DisabledInProcesses"][@"com.apple.springboard"] isEqual:@[ @"Baz" ]]);
     changed = [safe_mode turnOnTweak:@"*" inProcess:@"backboardd" error:&enable_error];
     CHECK([changed isEqualToArray:@[ @"backboardd" ]]);
@@ -613,16 +754,27 @@ static void test_service(NSString *fixtures, NSString *dpkg, NSString *scratch) 
     }
     chmod(closed.fileSystemRepresentation, 0755);
 
-    // Safe Mode on from a date: only later crashes turn tweaks off.
+    // Safe Mode on from a date: only later crashes count, and the third of
+    // the same crash turns its suspect's package off.
     service.safeModeSince = fixture(fixtures, @"exception.ips").date;
     add(@"exception-reason.ips");
     CHECK([service scan] == 1);
+    CHECK(![files fileExistsAtPath:paths.settingsPath]);
+    repeat_fixture(fixtures, @"exception-reason.ips", reports, 60, @{});
+    repeat_fixture(fixtures, @"exception-reason.ips", reports, 200, @{});
+    CHECK([service scan] == 2);
     NSDictionary *settings = read_plist(paths.settingsPath);
     CHECK([settings[@"DisabledInProcesses"] isEqual:(@{ @"com.example.other" : @[ @"Foo" ] })]);
+    NSDictionary *event = [[BurrowSafeMode alloc] initWithAnalyzer:[[BurrowCrashAnalyzer alloc] initWithTweakDirectories:@[]
+                                                                                                         jailbreakRoots:@[]]
+                                                      settingsPath:paths.settingsPath
+                                                         statePath:paths.safeModeStatePath]
+                              .events.lastObject;
+    CHECK([event[BurrowSafeModeEventPackage] isEqualToString:@"com.example.foo"]);
 
     BurrowCrashAnalyzer *analyzer = [[BurrowCrashAnalyzer alloc] initWithTweakDirectories:@[] jailbreakRoots:@[]];
     NSArray *entries = [[BurrowCrashLog alloc] initWithDirectory:paths.crashLogDirectory analyzer:analyzer packages:nil].entries;
-    CHECK(entries.count == 4);
+    CHECK(entries.count == 6);
     NSUInteger springboard = [entries indexOfObjectPassingTest:^BOOL(NSDictionary *entry, NSUInteger position, BOOL *stop) {
         (void)position;
         (void)stop;
@@ -1173,10 +1325,11 @@ static NSString *real_path(NSString *path) {
     return realpath(path.fileSystemRepresentation, resolved) ? @(resolved) : nil;
 }
 
-// Crashes crash-target and checks that Safe Mode turns off the tweak that
-// crashed it, and nothing else.
-static void crash_and_check(BurrowSafeMode *safe_mode, BurrowCrashLog *log, NSString *package, NSString *target,
-                            NSString *loader, NSMutableSet *seen, NSString *tweak) {
+// Crashes crash-target once and checks what Safe Mode does: until the third
+// crash it only suspects the tweak that crashed it, then turns that tweak off,
+// and nothing else.
+static void crash_once_and_check(BurrowSafeMode *safe_mode, BurrowCrashLog *log, NSString *package, NSString *target,
+                                 NSString *loader, NSMutableSet *seen, NSString *tweak, BurrowSafeModeAction expected) {
     NSDate *start = [NSDate date];
     BOOL crashed = NO;
     run_target(target, loader, &crashed);
@@ -1214,15 +1367,24 @@ static void crash_and_check(BurrowSafeMode *safe_mode, BurrowCrashLog *log, NSSt
     NSDictionary *event = nil;
     NSError *error = nil;
     CHECK([safe_mode handleReport:report name:path.lastPathComponent action:&action event:&event error:&error]);
-    CHECK(action == BurrowSafeModeTurnedOffTweak);
-    CHECK([event[BurrowSafeModeEventTweak] isEqualToString:tweak]);
-    NSString *reason = event[BurrowSafeModeEventReason];
-    CHECK([reason containsString:[tweak stringByAppendingString:@".dylib"]]);
-    if (report.uncaughtExceptionName) {
-        CHECK([reason containsString:report.uncaughtExceptionName]);
+    CHECK(action == expected);
+    NSString *suspect = [safe_mode culpritOfReport:report frame:NULL];
+    CHECK([suspect isEqualToString:tweak]);
+    if (expected == BurrowSafeModeTurnedOffTweak) {
+        CHECK([event[BurrowSafeModeEventTweak] isEqualToString:tweak]);
+        NSString *reason = event[BurrowSafeModeEventReason];
+        CHECK([reason hasPrefix:@"crashed 3 times within 10 minutes, each time "]);
+        CHECK([reason containsString:[tweak stringByAppendingString:@".dylib"]]);
+        if (report.uncaughtExceptionName) {
+            CHECK([reason containsString:report.uncaughtExceptionName]);
+        }
+    } else {
+        CHECK(event == nil);
     }
     if (event) {
         printf("[safemode] %s\n", [BurrowSafeMode describeEvent:event].UTF8String);
+    } else if (action == expected) {
+        printf("[safemode] suspected %s in crash-target\n", suspect.UTF8String);
     } else {
         fprintf(stderr, "[safemode] %s: action %ld, culprit %s\n", path.lastPathComponent.UTF8String, (long)action,
                 [safe_mode culpritOfReport:report frame:NULL].UTF8String ?: "none");
@@ -1251,6 +1413,15 @@ static void crash_and_check(BurrowSafeMode *safe_mode, BurrowCrashLog *log, NSSt
 
     // The report was made by this test; leave no trace of it.
     [[NSFileManager defaultManager] removeItemAtPath:path error:NULL];
+}
+
+// Crashes crash-target three times at the same tweak.
+static void crash_and_check(BurrowSafeMode *safe_mode, BurrowCrashLog *log, NSString *package, NSString *target,
+                            NSString *loader, NSMutableSet *seen, NSString *tweak) {
+    for (int crash = 1; crash <= 3; crash++) {
+        crash_once_and_check(safe_mode, log, package, target, loader, seen, tweak,
+                             crash < 3 ? BurrowSafeModeSuspected : BurrowSafeModeTurnedOffTweak);
+    }
 }
 
 static void test_real_crashes(NSString *dir, NSString *scratch) {
@@ -1309,6 +1480,26 @@ static void test_real_crashes(NSString *dir, NSString *scratch) {
                encoding:NSUTF8StringEncoding
                   error:NULL];
     }
+    // For Safe Mode, each test tweak is a package of its own, so that turning
+    // off one leaves the others on.
+    NSString *own = [scratch stringByAppendingPathComponent:@"own-packages"];
+    [[NSFileManager defaultManager] createDirectoryAtPath:[own stringByAppendingPathComponent:@"info"]
+                              withIntermediateDirectories:YES
+                                               attributes:nil
+                                                    error:NULL];
+    NSMutableString *own_status = [NSMutableString string];
+    for (NSString *name in @[ @"Innocent", @"SegvTweak", @"ThrowTweak" ]) {
+        NSString *identifier = [@"com.nexusjb.crash-tests." stringByAppendingString:name.lowercaseString];
+        [[NSString stringWithFormat:@"%@/%@.dylib\n", tweaks, name]
+            writeToFile:[own stringByAppendingPathComponent:[NSString stringWithFormat:@"info/%@.list", identifier]]
+             atomically:YES
+               encoding:NSUTF8StringEncoding
+                  error:NULL];
+        [own_status appendFormat:@"Package: %@\nStatus: install ok installed\nVersion: 1.0\n\n", identifier];
+    }
+    [own_status writeToFile:[own stringByAppendingPathComponent:@"status"] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+    safe_mode.packages = [[BurrowPackageIndex alloc] initWithDpkgDirectory:own];
+
     BurrowCrashLog *log = [[BurrowCrashLog alloc]
         initWithDirectory:[scratch stringByAppendingPathComponent:@"crash-target-log"]
                  analyzer:analyzer

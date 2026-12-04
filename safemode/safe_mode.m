@@ -3,7 +3,9 @@
 #import "safe_mode.h"
 
 #include <fcntl.h>
+#include <limits.h>
 #include <math.h>
+#include <stdlib.h>
 #include <sys/file.h>
 #include <unistd.h>
 
@@ -13,15 +15,24 @@ NSString *const BurrowSafeModeEventTweak = @"Tweak";
 NSString *const BurrowSafeModeEventReason = @"Reason";
 NSString *const BurrowSafeModeEventReport = @"Report";
 NSString *const BurrowSafeModeEventAction = @"Action";
+NSString *const BurrowSafeModeEventPackage = @"Package";
 
 static NSString *const BurrowSafeModeErrorDomain = @"BurrowSafeMode";
 static NSString *const AllTweaks = @"*";
 
+// A crash points to a tweak, but one crash does not show that the tweak
+// caused it: tweaks hook busy code, work together, and crash code of
+// others. Safe Mode acts only when the same crash comes this many times in
+// a process within the window: the same suspect, at the same place.
+static const NSUInteger SuspectRepeats = 3;
+static const NSTimeInterval SuspectWindow = 600;
 // The repeated-crash rule: this many crashes of one process within the
-// window, with tweaks loaded and none to blame, turn every tweak off there.
+// window, with tweaks loaded and no repeated suspect, turn every tweak off
+// there.
 static const NSUInteger RepeatedCrashes = 3;
 static const NSTimeInterval RepeatedCrashWindow = 120;
 static const NSTimeInterval KeptCrashAge = 600;
+static const NSUInteger KeptCrashes = 100;
 static const NSUInteger KeptEvents = 100;
 static const NSUInteger KeptIncidents = 200;
 
@@ -86,6 +97,44 @@ static BOOL settings_are_valid(id settings) {
         _statePath = [statePath copy];
     }
     return self;
+}
+
+// Where a crash points: the suspect's image and the offset in it, or that
+// Burrow's loader was opening the suspect. Two crashes at the same place
+// are the same crash.
+static NSString *crash_site(NSString *suspect, BurrowCrashFrame *frame) {
+    if (!frame) {
+        return [suspect stringByAppendingString:@" while loading"];
+    }
+    return [NSString stringWithFormat:@"%@+0x%llx", frame.image.name ?: suspect, frame.imageOffset];
+}
+
+// A directory under its real path, when it exists.
+static NSString *directory_key(NSString *path) {
+    NSString *directory = path.stringByDeletingLastPathComponent;
+    char resolved[PATH_MAX];
+    return realpath(directory.fileSystemRepresentation, resolved) ? @(resolved) : directory;
+}
+
+// The suspect and every other tweak its package installed in the same
+// directory, sorted, and the package's identifier. Tweaks of one package
+// often work together, so they are turned off together.
+- (NSArray<NSString *> *)tweaksOfPackageOf:(NSString *)suspect path:(NSString *)path package:(NSString **)package {
+    *package = nil;
+    NSDictionary *owner = path ? [self.packages packageForLibrary:path] : nil;
+    NSString *identifier = owner[BurrowPackageIdentifier];
+    if (!identifier) {
+        return @[ suspect ];
+    }
+    *package = identifier;
+    NSString *directory = directory_key(path);
+    NSMutableSet<NSString *> *tweaks = [NSMutableSet setWithObject:suspect];
+    for (NSString *library in [self.packages librariesOfPackage:identifier]) {
+        if ([directory_key(library) isEqualToString:directory]) {
+            [tweaks addObject:library.lastPathComponent.stringByDeletingPathExtension];
+        }
+    }
+    return [tweaks.allObjects sortedArrayUsingSelector:@selector(compare:)];
 }
 
 - (NSString *)culpritOfReport:(BurrowCrashReport *)report frame:(BurrowCrashFrame **)frame {
@@ -250,61 +299,101 @@ static void keep_last(NSMutableArray *list, NSUInteger count) {
         return NO;
     }
     NSDate *date = report.date ?: [NSDate date];
-    NSDictionary *record = nil;
+    NSMutableArray<NSDictionary *> *records = [NSMutableArray array];
     BOOL changed = NO;
 
-    NSString *tweak = analysis.culprit;
-    if (tweak) {
-        changed = turn_off(settings, process, tweak);
-        *action = changed ? BurrowSafeModeTurnedOffTweak : BurrowSafeModeAlreadyHandled;
-        if (changed) {
-            record = @{
+    NSMutableArray *crashes = state[@"Crashes"];
+    NSIndexSet *old = [crashes indexesOfObjectsPassingTest:^BOOL(id entry, NSUInteger position, BOOL *stop) {
+        (void)position;
+        (void)stop;
+        // Reports can come out of order: crashes after this one stay.
+        NSDate *when = typed(typed(entry, [NSDictionary class])[@"Date"], [NSDate class]);
+        return !when || [date timeIntervalSinceDate:when] > KeptCrashAge;
+    }];
+    [crashes removeObjectsAtIndexes:old];
+    NSString *suspect = analysis.culprit;
+    NSString *site = suspect ? crash_site(suspect, analysis.culpritFrame) : nil;
+    NSMutableDictionary *crash = [NSMutableDictionary dictionaryWithDictionary:@{ @"Process" : process, @"Date" : date }];
+    if (suspect) {
+        crash[@"Suspect"] = suspect;
+        crash[@"Site"] = site;
+    }
+    [crashes addObject:crash];
+    keep_last(crashes, KeptCrashes);
+    NSUInteger recent = 0;
+    NSUInteger same = 0;
+    for (NSDictionary *entry in crashes) {
+        NSTimeInterval age = [date timeIntervalSinceDate:entry[@"Date"]];
+        if (![entry[@"Process"] isEqual:process] || age < 0) {
+            continue;
+        }
+        if (age <= RepeatedCrashWindow) {
+            recent++;
+        }
+        if (suspect && age <= SuspectWindow && [entry[@"Suspect"] isEqual:suspect] && [entry[@"Site"] isEqual:site]) {
+            same++;
+        }
+    }
+    void (^forget)(void) = ^{
+        NSIndexSet *mine = [crashes indexesOfObjectsPassingTest:^BOOL(id entry, NSUInteger position, BOOL *stop) {
+            (void)position;
+            (void)stop;
+            return [entry[@"Process"] isEqual:process];
+        }];
+        [crashes removeObjectsAtIndexes:mine];
+    };
+
+    if (suspect && same >= SuspectRepeats) {
+        NSString *package = nil;
+        NSArray<NSString *> *tweaks = [self tweaksOfPackageOf:suspect
+                                                         path:analysis.tweakPaths[suspect]
+                                                      package:&package];
+        NSString *repeated = [NSString stringWithFormat:@"crashed %lu times within %.0f minutes, each time %@",
+                                                        (unsigned long)same, SuspectWindow / 60, analysis.reason];
+        for (NSString *tweak in tweaks) {
+            if (!turn_off(settings, process, tweak)) {
+                continue;
+            }
+            changed = YES;
+            NSString *reason = [tweak isEqualToString:suspect]
+                                   ? repeated
+                                   : [NSString stringWithFormat:@"from the same package as %@ (%@), which %@", suspect,
+                                                                package, repeated];
+            NSMutableDictionary *record = [NSMutableDictionary dictionaryWithDictionary:@{
                 BurrowSafeModeEventDate : date,
                 BurrowSafeModeEventProcess : process,
                 BurrowSafeModeEventTweak : tweak,
-                BurrowSafeModeEventReason : analysis.reason,
+                BurrowSafeModeEventReason : reason,
                 BurrowSafeModeEventReport : name,
-            };
+            }];
+            if (package) {
+                record[BurrowSafeModeEventPackage] = package;
+            }
+            [records addObject:record];
+        }
+        forget();
+        *action = changed ? BurrowSafeModeTurnedOffTweak : BurrowSafeModeAlreadyHandled;
+    } else if (recent >= RepeatedCrashes) {
+        changed = turn_off(settings, process, AllTweaks);
+        forget();
+        *action = changed ? BurrowSafeModeTurnedOffAll : BurrowSafeModeAlreadyHandled;
+        if (changed) {
+            NSString *reason = suspect ? [NSString stringWithFormat:@"crashed %lu times within %.0f seconds, "
+                                                                    @"and not at the same place every time",
+                                                                    (unsigned long)recent, RepeatedCrashWindow]
+                                       : [NSString stringWithFormat:@"crashed %lu times within %.0f seconds, "
+                                                                    @"and no tweak was suspected",
+                                                                    (unsigned long)recent, RepeatedCrashWindow];
+            [records addObject:@{
+                BurrowSafeModeEventDate : date,
+                BurrowSafeModeEventProcess : process,
+                BurrowSafeModeEventTweak : AllTweaks,
+                BurrowSafeModeEventReason : reason,
+                BurrowSafeModeEventReport : name,
+            }];
         }
     } else {
-        NSMutableArray *crashes = state[@"Crashes"];
-        NSIndexSet *old = [crashes indexesOfObjectsPassingTest:^BOOL(id entry, NSUInteger position, BOOL *stop) {
-            (void)position;
-            (void)stop;
-            NSDate *when = typed(typed(entry, [NSDictionary class])[@"Date"], [NSDate class]);
-            return !when || fabs([date timeIntervalSinceDate:when]) > KeptCrashAge;
-        }];
-        [crashes removeObjectsAtIndexes:old];
-        [crashes addObject:@{ @"Process" : process, @"Date" : date }];
-        NSUInteger recent = 0;
-        for (NSDictionary *entry in crashes) {
-            NSTimeInterval age = [date timeIntervalSinceDate:entry[@"Date"]];
-            if ([entry[@"Process"] isEqual:process] && age >= 0 && age <= RepeatedCrashWindow) {
-                recent++;
-            }
-        }
-        *action = BurrowSafeModeNoCulprit;
-        if (recent >= RepeatedCrashes) {
-            changed = turn_off(settings, process, AllTweaks);
-            NSIndexSet *mine = [crashes indexesOfObjectsPassingTest:^BOOL(id entry, NSUInteger position, BOOL *stop) {
-                (void)position;
-                (void)stop;
-                return [entry[@"Process"] isEqual:process];
-            }];
-            [crashes removeObjectsAtIndexes:mine];
-            if (changed) {
-                *action = BurrowSafeModeTurnedOffAll;
-                record = @{
-                    BurrowSafeModeEventDate : date,
-                    BurrowSafeModeEventProcess : process,
-                    BurrowSafeModeEventTweak : AllTweaks,
-                    BurrowSafeModeEventReason : [NSString stringWithFormat:@"crashed %lu times within %.0f seconds, "
-                                                                           @"and no single tweak was to blame",
-                                                                           (unsigned long)recent, RepeatedCrashWindow],
-                    BurrowSafeModeEventReport : name,
-                };
-            }
-        }
+        *action = suspect ? BurrowSafeModeSuspected : BurrowSafeModeNoCulprit;
     }
 
     if (changed && ![self write:settings to:_settingsPath error:error]) {
@@ -315,13 +404,19 @@ static void keep_last(NSMutableArray *list, NSUInteger count) {
         [handled addObject:report.incident];
         keep_last(handled, KeptIncidents);
     }
-    if (record) {
+    if (records.count) {
         NSMutableArray *events = state[@"Events"];
-        [events addObject:record];
+        [events addObjectsFromArray:records];
         keep_last(events, KeptEvents);
     }
     if (event) {
-        *event = record;
+        // The suspect's event, when its package's tweaks were turned off.
+        *event = records.firstObject;
+        for (NSDictionary *record in records) {
+            if ([record[BurrowSafeModeEventTweak] isEqual:suspect]) {
+                *event = record;
+            }
+        }
     }
     return [self write:state to:_statePath error:error];
 }

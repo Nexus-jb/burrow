@@ -1,15 +1,22 @@
 # How Safe Mode and the crash log work
 
-When a tweak crashes a process, Safe Mode finds that tweak and turns it off
-in that process only, and records why. The crash log keeps every crash of a
-process with tweaks loaded, with the tweak to blame and the package it came
-from. The code is in `safemode/`:
+Safe Mode is experimental. For each crash of a process with tweaks loaded,
+it finds the tweak the crash points to, the suspect. One crash does not show
+that the suspect caused it: tweaks hook busy code, work together, and run
+into bugs of the system and of each other. So one crash only makes a tweak
+suspected, and Safe Mode turns tweaks off in a process only when it keeps
+crashing: the same crash, at the same place in the same tweak, three times
+within ten minutes, or three crashes within two minutes with no clear
+suspect. It turns off the suspect's whole package in that process only, and
+records why. The crash log keeps every crash of a process with tweaks
+loaded, with the suspect and the package it came from. The code is in
+`safemode/`:
 
 | File | Contents |
 | ---- | -------- |
 | `crash_report.m` | Reads crash reports |
-| `crash_analysis.m` | Finds the tweaks in a report and the one to blame, for both of the others |
-| `safe_mode.m` | Turns the tweak to blame off |
+| `crash_analysis.m` | Finds the tweaks in a report and the suspect, for both of the others |
+| `safe_mode.m` | Counts repeated crashes and turns tweaks off |
 | `crash_log.m` | Keeps the crash log |
 | `crash_json.m` | Gives the crash log to package managers in `burrowctl json` |
 | `packages.m` | Finds the package that installed a tweak in the dpkg database |
@@ -36,7 +43,8 @@ JSON header line and a JSON body. Safe Mode reads:
   watchdog kill, code `0x8badf00d`, means the process stopped responding.
   Such a report marks no thread, so the main thread, the one that hung, is
   read as the crashed thread: a tweak stuck on it, such as one that waits
-  for the screen while its constructor runs, is blamed like a crashing one.
+  for the screen while its constructor runs, is suspected like a crashing
+  one.
 
 Reports hide parts of some paths, such as `/Users/USER/*/Foo.dylib`, so
 Safe Mode recognizes tweaks by UUID: it reads the UUIDs of every tweak in
@@ -58,46 +66,64 @@ A message in a library's `__DATA,__crash_info` section would not do: the
 crash reporter of macOS 14 and later leaves out the messages of libraries
 outside the shared cache, as the tests showed on macOS 15.
 
-## Who is to blame
+## The suspect
 
 Safe Mode walks the frames from the crash site down, first in the backtrace
 of an uncaught exception, then in the crashed thread:
 
-- The first tweak found is to blame.
+- The first tweak found is the suspect.
 - If the process's own code comes first (its main executable, or an app in
-  the app container), the crash is the app's own, and no tweak is blamed.
+  the app container), the crash is the app's own, and no tweak is suspected.
 - Without a tweak on the stacks, a crash on the thread where Burrow's loader
-  was opening a tweak is blamed on that tweak, and its reason says so.
+  was opening a tweak points to that tweak, and its reason says so.
 - Frames from the system, from Burrow and from other libraries of the
   jailbreak are passed over, but at most 12 of them. A tweak further from
-  the crash is not blamed: a tweak that hooks a busy method appears in many
-  backtraces without causing the crash. Frames in the crash machinery
+  the crash is not suspected: a tweak that hooks a busy method appears in
+  many backtraces without causing the crash. Frames in the crash machinery
   (`abort`, `libc++abi`, `libobjc`) do not count.
 
-When one tweak is to blame, Safe Mode adds it to `DisabledInProcesses` in
-the loader settings (see [loader.md](loader.md)) for the crashed process,
-named by its bundle identifier or, without one, its executable name. The
-tweak keeps working everywhere else.
+A suspect is where a crash happened, not proof of who caused it: another
+tweak may have left bad state behind, or the system may have changed under
+a tweak that was right before. That is why one crash changes nothing.
 
-## Repeated crashes
+## When Safe Mode acts
 
-When a process crashes three times within two minutes with tweaks loaded
-and no single tweak to blame, Safe Mode turns every tweak off in that
-process (`*`). This is the safety net for crash loops it cannot explain,
-such as SpringBoard crashing on every start.
+Safe Mode remembers the crashes of the last ten minutes: the process, named
+by its bundle identifier or, without one, its executable name; the
+suspect; and the place, the suspect's image and the offset in it (or that
+Burrow's loader was opening it). Then:
+
+- **The same crash three times within ten minutes**: the same process, the
+  same suspect, the same place. Safe Mode turns off the suspect and every
+  other tweak its package installed in the same directory, in that process
+  only, by adding them to `DisabledInProcesses` in the loader settings (see
+  [loader.md](loader.md)). The tweaks of one package often work together,
+  so one of them alone off can leave the rest broken. The package comes
+  from the dpkg database; a tweak no package lists is turned off alone.
+- **Three crashes of the process within two minutes**, with no crash
+  repeated at the same place, or with no suspect at all: Safe Mode turns
+  every tweak off in that process (`*`). This is the safety net for crash
+  loops it cannot explain, such as SpringBoard crashing on every start.
+- Otherwise it changes nothing: the crash is in the crash log, and its
+  suspect is only suspected.
+
+Crashes at different places in a tweak, or in different processes, do not
+add up. Once Safe Mode turned tweaks off in a process, it forgets that
+process's crashes and counts again.
 
 Reports from processes with no tweak loaded, and reports that are not
 crashes (hangs, memory reports), are ignored. Each report is handled once.
 
 ## What it records
 
-Each change is recorded as an event with the date, the process, the tweak
-(or `*`), the report's file name, and a reason people can read, such as:
+Each change is recorded as an event for each tweak turned off, with the
+date, the process, the tweak (or `*`), the package when it is known, the
+report's file name, and a reason people can read, such as:
 
 ```
-turned off Foo in com.apple.springboard: EXC_BAD_ACCESS (SIGSEGV) in Foo.dylib (-[FooView layoutSubviews] + 16)
-turned off Bar in com.example.app: an uncaught exception (SIGABRT) in Bar.dylib + 0x1a2c
-turned off every tweak in backboardd: crashed 3 times within 120 seconds, and no single tweak was to blame
+turned off Foo in com.apple.springboard: crashed 3 times within 10 minutes, each time EXC_BAD_ACCESS (SIGSEGV) in Foo.dylib (-[FooView layoutSubviews] + 16)
+turned off FooHelper in com.apple.springboard: in the same package as Foo (com.example.foo), and the process crashed 3 times within 10 minutes, each time EXC_BAD_ACCESS (SIGSEGV) in Foo.dylib (-[FooView layoutSubviews] + 16)
+turned off every tweak in backboardd: crashed 3 times within 120 seconds, and no tweak was suspected
 ```
 
 The events are for the package manager to show, next to a way to turn the
@@ -243,8 +269,14 @@ read.
 - Hand-written reports in `tests/safemode/fixtures`: a crash in a tweak, an
   uncaught exception thrown by a tweak through a jailbreak library, both
   exception formats, a crash in the app's own code, a tweak frame too deep
-  to blame, a crash loop, a process without tweaks, a hang report, a broken
-  report, the same report twice, and settings that are not valid.
+  to suspect, a crash loop, a process without tweaks, a hang report, a
+  broken report, the same report twice, and settings that are not valid.
+  Copies of them, with new incidents and times, are the same crash again:
+  one crash changes nothing; the third at the same place turns off the
+  suspect's package, a second tweak of it included, and a tweak no package
+  lists alone; crashes at other places or in other processes do not add
+  up; and three crashes at three places within two minutes turn every
+  tweak off.
 - The crash log with the same reports and a small dpkg database in
   `tests/safemode/dpkg`: the tweak and package names, the kept copy, the
   skipped reports, and the oldest entries going first.
@@ -253,11 +285,13 @@ read.
 - Real crashes: `crash-target` loads three test tweaks through the test
   build of the loader. `SegvTweak` writes through a null pointer and
   `ThrowTweak` throws an uncaught exception; `Innocent` does nothing. The
-  test waits for the system's crash report and hands it to Safe Mode and
-  the crash log. It checks that the crashing tweak was turned off and
-  `Innocent` was not, and that the log names the crashing tweak and its
-  package. On a jailbroken device that is the test package itself, read
-  from the real dpkg database. The test deletes the reports it made.
+  test crashes each tweak three times, waits for the system's crash
+  reports and hands them to Safe Mode and the crash log. It checks that the
+  first two crashes only make the crashing tweak suspected, that the third
+  turns it off and `Innocent` stays on, and that the log names the crashing
+  tweak and its package. On a jailbroken device that is the test package
+  itself, read from the real dpkg database; for Safe Mode, each test tweak
+  is given a package of its own. The test deletes the reports it made.
 
 Device results:
 
@@ -276,10 +310,12 @@ package installed. The test package puts the tweak `BurrowCrashProbe` in the
 system's tweak directory, with a filter for `burrow-crash-probe` only. The
 command runs that program: the tweak loader in use, whichever it is, loads
 the tweak, the tweak crashes the program, and the command waits for burrowd
-to log the crash and blame the probe tweak. With Burrow's loader, Safe Mode
-then turns the probe off in `burrow-crash-probe`, as it should, and the next
-run finds nothing to crash. `sudo burrow-tests probe` turns the probe back
-on first; without root, the command says so instead of waiting.
+to log the crash with the probe tweak as the suspect. It does that three
+times. With Burrow's loader, Safe Mode then turns the probe off in
+`burrow-crash-probe` after the third crash, as it should, and the command
+waits for that too; the next run finds nothing to crash. `sudo burrow-tests
+probe` turns the probe back on first; without root, the command says so
+instead of waiting.
 
 `sudo burrow-tests springboard` checks Safe Mode in SpringBoard, where it
 matters most. The test package also puts `BurrowSpringBoardProbe` in the
@@ -288,9 +324,11 @@ command arms it: the command writes `BurrowSpringBoardProbe.armed` next to
 the tweak as root, posts a notification, and removes the file again. The
 tweak then crashes SpringBoard in its own code a few seconds later, once.
 Only root can arm it, and an armed file older than two minutes is ignored.
-Safe Mode should blame the probe and turn it off in SpringBoard only, while
-the other tweaks keep loading; Codling shows the crash and the probe under
-Turned Off by Safe Mode, where it can be turned back on.
+Run the command three times within ten minutes, each time after SpringBoard
+has restarted. After the first two crashes, the probe is only suspected and
+keeps loading. After the third, Safe Mode should turn it off in SpringBoard
+only, while the other tweaks keep loading; Codling shows the crashes and
+the probe under Turned Off by Safe Mode, where it can be turned back on.
 
 ## When Dopamine loads no tweaks
 
