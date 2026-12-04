@@ -236,8 +236,8 @@ Maintainer: Ultra Team
 Author: Ultra Team
 Homepage: https://github.com/Nexus-jb/burrow
 Description: Test programs for the Burrow hooking engine
- Development builds only. Run burrow-tests in a terminal to check that
- Burrow can hook functions on this device.
+ For testing Burrow on a device. Run burrow-tests in a terminal to check
+ that Burrow can hook functions on this device.
 CONTROL
 
 mkdir -p "$out"
