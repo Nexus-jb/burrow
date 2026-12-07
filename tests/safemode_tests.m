@@ -167,6 +167,17 @@ static void test_fixtures(NSString *fixtures, NSString *scratch) {
     CHECK([hang.culprit isEqualToString:@"Hangs"]);
     CHECK([hang.reason hasPrefix:@"killed by the watchdog for not responding in Hangs.dylib"]);
 
+    // RootHide keeps its jailbreak root among the apps, in
+    // /var/containers/Bundle/Application/.jbroot-*. A crash in one of its
+    // libraries, called by a tweak, points to the tweak, as on rootless.
+    NSString *jbroot = @"/private/var/containers/Bundle/Application/.jbroot-0123456789ABCDEF";
+    BurrowCrashAnalysis *roothide = [[[BurrowCrashAnalyzer alloc]
+        initWithTweakDirectories:@[ [jbroot stringByAppendingString:@"/usr/lib/TweakInject"] ]
+                  jailbreakRoots:@[ [jbroot substringFromIndex:@"/private".length], jbroot ]]
+        analyzeReport:fixture(fixtures, @"roothide-library.ips")];
+    CHECK([roothide.culprit isEqualToString:@"Foo"]);
+    CHECK([roothide.reason isEqualToString:@"EXC_BAD_ACCESS (SIGSEGV) in Foo.dylib (-[FooView tintFromSettings] + 40)"]);
+
     // A crash in the Objective-C runtime while Burrow's loader opened a
     // tweak: the loader names the thread after it.
     BurrowCrashAnalyzer *analyzer = [[BurrowCrashAnalyzer alloc]

@@ -262,13 +262,18 @@ static BOOL has_any_prefix(NSString *path, NSArray<NSString *> *prefixes) {
     }
     BOOL main = (image.uuid && [image.uuid isEqual:report.mainImageUUID]) ||
                 (path.length && [path isEqualToString:report.processPath]);
-    if (main || has_any_prefix(path, apps)) {
+    if (main) {
         return BurrowImageOther;
     }
+    // Before the apps: RootHide keeps its jailbreak root among them, in
+    // /var/containers/Bundle/Application/.jbroot-*.
     for (NSString *root in _jailbreakRoots) {
         if ([path hasPrefix:[root stringByAppendingString:@"/"]]) {
             return BurrowImageJailbreak;
         }
+    }
+    if (has_any_prefix(path, apps)) {
+        return BurrowImageOther;
     }
     // A path the report hid, or one Safe Mode cannot place.
     return BurrowImageUnknown;
