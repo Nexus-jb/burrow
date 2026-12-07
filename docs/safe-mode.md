@@ -76,7 +76,13 @@ within two minutes turn every tweak off in that process (below).
 On an iPhone 14 Pro Max with iOS 16.3.1, turning on a Lynx 2 option crashed
 Settings in `-[PSTableCell refreshCellContentsWithSpecifier:]`, four times
 within a minute. The reports listed no tweak, so Safe Mode had ignored
-them.
+them. With the filters, the same crashes listed the six tweaks loaded in
+Settings, Lynx among them, and Safe Mode turned every tweak off there.
+
+Some tweaks are still missed: in SpringBoard, Lynx 2's filter names
+`com.apple.UIKit`, which SpringBoard loads through its private
+SpringBoard framework, not directly, so Lynx was not listed among the
+tweaks loaded there. Every tweak matched by `com.apple.springboard` was.
 
 ## What Burrow's loader leaves in a report
 
@@ -354,6 +360,7 @@ Device results:
 | iPhone 14 Pro Max | A16 | 16.3.1 | Dopamine, rootless, Burrow's loader and engine | 0.1.0~rc.1, then burrow-tests 0.0.0~dev.151 | With 0.1.0~rc.1, `burrow-tests probe` failed: "the probe tweak was not loaded", since Safe Mode had turned it off in `burrow-crash-probe` after earlier runs. With dev.151, `sudo burrow-tests probe` turned it back on first; the probe crashed, and burrowd logged the crash and blamed the probe tweak |
 | iPhone 14 Pro Max | A16 | 16.3.1 | Dopamine, rootless, Burrow's loader and engine | 0.0.0~dev.165, burrow-tests 0.0.0~dev.169 | Repeated crashes only. `sudo burrow-tests probe`: three crashes, each only suspected until the third turned off the probe's package, `BurrowCrashProbe` and `BurrowSpringBoardProbe`, in `burrow-crash-probe` only. `sudo burrow-tests springboard`, three times: after the first two SpringBoard crashes nothing was turned off; the third turned the package off in `com.apple.springboard`, and the other tweaks kept loading. Codling listed the package as one row and turned both tweaks back on together |
 | iPhone XS Max | A12 | 18.1.1 | RootHide Dopamine, Burrow's loader | 0.0.0~dev.169 | `sudo burrow-tests probe`: three crashes, each suspected, with the package read from RootHide's dpkg database; the third turned off both tweaks of the package in `burrow-crash-probe`, found through the hidden root |
+| iPhone 14 Pro Max | A16 | 16.3.1 | Dopamine, rootless, Burrow's loader and engine | 0.1.0~rc.5, then 0.0.0~dev.180 | Lynx 2 2.5.4, App Switcher > Use custom scaling (a known bug of the tweak). With rc.5, Settings crashed 4 times within a minute and Safe Mode did nothing: the reports listed no tweak. With dev.180, the Settings crashes listed CCSupport, CarBridge, Lynx, PreferenceLoader, SimpleActivationActions and UltraThemes by their filters, and at the third Safe Mode turned every tweak off in `com.apple.Preferences`. SpringBoard then crashed 3 times within two minutes (an uncaught exception, no tweak on the stacks), and Safe Mode turned every tweak off in `com.apple.springboard`; the phone kept working without tweaks there. After Lynx was removed, Turn Every Tweak Back On and a SpringBoard restart loaded every tweak again |
 
 `burrow-tests probe` checks burrowd itself on a device with the Burrow
 package installed. The test package puts the tweak `BurrowCrashProbe` in the
