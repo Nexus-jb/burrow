@@ -22,7 +22,8 @@ IMAGE_LINE = re.compile(
     r"(arm64e|arm64_32|arm64|armv7s|armv7|x86_64|\?\?\?)\s+<([0-9a-fA-F-]{32,36})>\s+(\S.*?)"
     r"(?:\s+\{.*\})?\s*$"
 )
-FRAME_LINE = re.compile(r"^\s*(\d+)\s+(?:\+\s*)?(.+?)\s+(" + HEX + r")(?:\s+(.*))?$")
+# A frame's address; "???" frames may print it without 0x.
+FRAME_LINE = re.compile(r"^\s*(\d+)\s+(?:\+\s*)?(.+?)\s+(0x[0-9a-fA-F]+|0{8,})(?:\s+(.*))?$")
 BASE_OFFSET = re.compile(r"^(" + HEX + r")\s*\+\s*(" + HEX + r"|\d+)")
 SYMBOL = re.compile(r"^(?://\s*)?(.+?)\s*\+\s*(" + HEX + r"|\d+)\s*(?:\(.*\))?\s*$")
 
@@ -142,7 +143,7 @@ class TextReport:
             if not found:
                 break
             _, name, address, rest = found.groups()
-            frames.append(self.frame(name.strip(), int(address, 16), rest))
+            frames.append(self.frame(name.strip(), int(address, 16) if address.startswith("0x") else 0, rest))
         return frames
 
     def to_ips(self):
@@ -258,7 +259,7 @@ def cr4shed_reports(text):
                 images.append({"name": name, "path": APPLE_PATHS.get(name), "uuid": None, "base": 0, "size": 0})
                 index = by_name[name] = len(images) - 1
             frame = {"imageIndex": index, "imageOffset": number(offset)}
-            if symbol and symbol.strip():
+            if symbol and symbol.strip() and symbol.strip() != "(null)":
                 frame["symbol"] = symbol.strip()
             frames.append(frame)
         if not frames:
