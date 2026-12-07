@@ -77,7 +77,9 @@ of an uncaught exception, then in the crashed thread:
 - Without a tweak on the stacks, a crash on the thread where Burrow's loader
   was opening a tweak points to that tweak, and its reason says so.
 - Frames from the system, from Burrow and from other libraries of the
-  jailbreak are passed over, but at most 12 of them. A tweak further from
+  jailbreak are passed over, but at most 12 of them. On RootHide the
+  jailbreak's libraries are in its hidden root, among the apps, and are
+  passed over too. A tweak further from
   the crash is not suspected: a tweak that hooks a busy method appears in
   many backtraces without causing the crash. Frames in the crash machinery
   (`abort`, `libc++abi`, `libobjc`) do not count.
@@ -269,8 +271,8 @@ read.
 `tests/safemode_tests.m`. It has two parts:
 
 - Hand-written reports in `tests/safemode/fixtures`: a crash in a tweak, an
-  uncaught exception thrown by a tweak through a jailbreak library, both
-  exception formats, a crash in the app's own code, a tweak frame too deep
+  uncaught exception thrown by a tweak through a jailbreak library, a crash
+  in a jailbreak library in RootHide's hidden root, both exception formats, a crash in the app's own code, a tweak frame too deep
   to suspect, a crash loop, a process without tweaks, a hang report, a
   broken report, the same report twice, and settings that are not valid.
   Copies of them, with new incidents and times, are the same crash again:
