@@ -52,6 +52,7 @@
 #import "service.h"
 #import "state.h"
 #import "switch.h"
+#import "tweak_filters.h"
 
 #include <dlfcn.h>
 #include <limits.h>
@@ -350,6 +351,10 @@ static int why(BurrowServicePaths *paths, NSString *what) {
     }
     BurrowCrashAnalyzer *analyzer = [[BurrowCrashAnalyzer alloc] initWithTweakDirectories:paths.tweakDirectories
                                                                            jailbreakRoots:paths.jailbreakRoots];
+    if (paths.tweakDirectories.count) {
+        analyzer.filters = [[BurrowTweakFilters alloc] initWithTweakDirectory:paths.tweakDirectories.firstObject
+                                                                 settingsPath:paths.settingsPath];
+    }
     BurrowCrashAnalysis *analysis = [analyzer analyzeReport:report];
     print([NSString stringWithFormat:@"Tweaks:    %@", analysis.tweaks.count ? [analysis.tweaks componentsJoinedByString:@", "]
                                                                             : @"none loaded"]);

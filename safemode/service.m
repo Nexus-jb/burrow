@@ -8,6 +8,7 @@
 #import "packages.h"
 #import "safe_mode.h"
 #import "state.h"
+#import "tweak_filters.h"
 
 #include <errno.h>
 #include <limits.h>
@@ -171,6 +172,10 @@ static BOOL outside_images(BurrowCrashFrame *frame) {
     BurrowCrashAnalyzer *analyzer =
         [[BurrowCrashAnalyzer alloc] initWithTweakDirectories:_paths.tweakDirectories
                                                jailbreakRoots:_paths.jailbreakRoots];
+    if (_paths.tweakDirectories.count) {
+        analyzer.filters = [[BurrowTweakFilters alloc] initWithTweakDirectory:_paths.tweakDirectories.firstObject
+                                                                 settingsPath:_paths.settingsPath];
+    }
     BurrowPackageIndex *packages = [[BurrowPackageIndex alloc] initWithDpkgDirectory:_paths.dpkgDirectory
                                                                            listRoot:_paths.dpkgListRoot];
     BurrowCrashLog *log = [[BurrowCrashLog alloc] initWithDirectory:_paths.crashLogDirectory

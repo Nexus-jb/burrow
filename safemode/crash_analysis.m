@@ -2,6 +2,8 @@
 
 #import "crash_analysis.h"
 
+#import "tweak_filters.h"
+
 #include <libkern/OSByteOrder.h>
 #include <mach-o/fat.h>
 #include <mach-o/loader.h>
@@ -343,6 +345,14 @@ static BOOL has_any_prefix(NSString *path, NSArray<NSString *> *prefixes) {
             paths[opening] = _tweakPaths[opening]
                                  ?: [_tweakDirectories.firstObject
                                         stringByAppendingPathComponent:[opening stringByAppendingPathExtension:@"dylib"]];
+        }
+    }
+    // Tweaks with no code on any stack are not in the report: their filters
+    // say they were loaded.
+    for (NSString *tweak in [self.filters tweaksLoadedInReport:report]) {
+        [tweaks addObject:tweak];
+        if (!paths[tweak]) {
+            paths[tweak] = _tweakPaths[tweak] ?: [self.filters pathOfTweak:tweak];
         }
     }
     analysis.tweaks = [tweaks.allObjects sortedArrayUsingSelector:@selector(compare:)];

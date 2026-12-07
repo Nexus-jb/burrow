@@ -51,6 +51,33 @@ Safe Mode recognizes tweaks by UUID: it reads the UUIDs of every tweak in
 the tweak directory and matches them against the report's images. A path
 inside the tweak directory is a second way to recognize one.
 
+## Tweaks with no code on a stack
+
+A crash can have no tweak code on any stack, though tweaks were loaded: a
+crash in Apple's code drawing a tweak's settings, or one on memory a tweak
+freed earlier. Such a report lists no tweak at all. To count these crashes,
+burrowd also reads each tweak's filter, the way Burrow's loader does (see
+[loader.md](loader.md)), and the loader settings, which turn tweaks off. A
+tweak counts as loaded when its filter surely matched the crashed process:
+
+- by `Executables`, the name of the process's executable;
+- by `Bundles`, the process's own bundle identifier, or the bundle of an
+  image the report lists or of a library the executable loads directly,
+  also in lower case as in the loader;
+- with `CoreFoundationVersion`, when present, matched as the loader does.
+
+A filter that matches only by `Classes`, or by a bundle the process loaded
+some other way, cannot be checked once the process is gone, so its tweak is
+not counted. A tweak manager counts only with another tweak. Tweaks found
+this way are never suspected: no frame of theirs is in the report. They
+make the crash one with tweaks loaded, so it is logged, and three of them
+within two minutes turn every tweak off in that process (below).
+
+On an iPhone 14 Pro Max with iOS 16.3.1, turning on a Lynx 2 option crashed
+Settings in `-[PSTableCell refreshCellContentsWithSpecifier:]`, four times
+within a minute. The reports listed no tweak, so Safe Mode had ignored
+them.
+
 ## What Burrow's loader leaves in a report
 
 While Burrow's loader opens a tweak, it names the thread
@@ -113,8 +140,9 @@ Crashes at different places in a tweak, or in different processes, do not
 add up. Once Safe Mode turned tweaks off in a process, it forgets that
 process's crashes and counts again.
 
-Reports from processes with no tweak loaded, and reports that are not
-crashes (hangs, memory reports), are ignored. Each report is handled once.
+Reports from processes with no tweak loaded, neither in the report nor by
+the filters, and reports that are not crashes (hangs, memory reports), are
+ignored. Each report is handled once.
 
 ## What it records
 
@@ -281,6 +309,13 @@ read.
   lists alone; crashes at other places or in other processes do not add
   up; and three crashes at three places within two minutes turn every
   tweak off.
+- A crash in Settings with no tweak on any stack, and a tweak directory and
+  loader settings made for it: the tweaks found by their filters (by
+  executable, by the process's bundle, by a library the executable loads,
+  by an image the report lists, in lower case, by CoreFoundation version),
+  none for a filter by class, a tweak turned off, a tweak manager alone or
+  settings that are not valid; then three such crashes within two minutes
+  turn every tweak off in Settings, and a fourth is ignored.
 - The crash log with the same reports and a small dpkg database in
   `tests/safemode/dpkg`: the tweak and package names, the kept copy, the
   skipped reports, and the oldest entries going first.
