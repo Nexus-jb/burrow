@@ -144,6 +144,13 @@ Reports from processes with no tweak loaded, neither in the report nor by
 the filters, and reports that are not crashes (hangs, memory reports), are
 ignored. Each report is handled once.
 
+Safe Mode stops crashes while they keep happening. burrowd reads a new
+report within seconds; one it reads more than 10 minutes after it was
+written is logged, but Safe Mode does not count it. Such reports come from
+before an update of Burrow that counts more crashes: when finding tweaks by
+their filters came in, a day-old crash loop of `replaykitangel` would
+otherwise have turned every tweak off there.
+
 ## What it records
 
 Each change is recorded as an event for each tweak turned off, with the
@@ -320,7 +327,9 @@ read.
   `tests/safemode/dpkg`: the tweak and package names, the kept copy, the
   skipped reports, and the oldest entries going first.
 - The burrowd service with the same reports: each report handled once,
-  and Safe Mode only for crashes after the date it was turned on.
+  Safe Mode only for crashes after the date it was turned on, and a crash
+  loop logged but not counted when its reports are read an hour after they
+  were written.
 - Real crashes: `crash-target` loads three test tweaks through the test
   build of the loader. `SegvTweak` writes through a null pointer and
   `ThrowTweak` throws an uncaught exception; `Innocent` does nothing. The

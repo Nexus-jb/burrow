@@ -21,6 +21,10 @@ const NSInteger BurrowReportDirectoryUnreadable = -2;
 
 // A report that cannot be read yet may still be being written.
 static const NSTimeInterval ReportWriteTime = 60;
+// Safe Mode stops crashes as they keep happening. A report read longer than
+// this after it was written, such as one from before an update of Burrow
+// that counts more crashes, is logged but not counted.
+static const NSTimeInterval FreshReportTime = 600;
 // SpringBoard crashes in the trial that send the guard back.
 static const NSUInteger GuardSpringBoardCrashes = 2;
 
@@ -216,6 +220,8 @@ static BOOL outside_images(BurrowCrashFrame *frame) {
     NSUInteger handled = 0;
     for (NSString *path in reports) {
         @autoreleasepool {
+            NSDate *written = [files attributesOfItemAtPath:path error:NULL].fileModificationDate;
+            BOOL fresh = !written || -written.timeIntervalSinceNow <= FreshReportTime;
             NSData *data = [NSData dataWithContentsOfFile:path];
             BurrowCrashReport *report = data ? [BurrowCrashReport reportWithData:data error:NULL] : nil;
             if (!report) {
@@ -240,7 +246,8 @@ static BOOL outside_images(BurrowCrashFrame *frame) {
                 os_log_error(OS_LOG_DEFAULT, "burrowd: %{public}@ was not logged: %{public}@", path.lastPathComponent,
                              error.localizedDescription);
             }
-            if (self.safeModeSince && report.date && [report.date compare:self.safeModeSince] == NSOrderedDescending) {
+            if (fresh && self.safeModeSince && report.date &&
+                [report.date compare:self.safeModeSince] == NSOrderedDescending) {
                 BurrowSafeModeAction action;
                 NSDictionary *event = nil;
                 if (![safe_mode handleReport:report name:path.lastPathComponent action:&action event:&event error:&error]) {

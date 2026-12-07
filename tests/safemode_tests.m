@@ -725,10 +725,12 @@ static void test_service(NSString *fixtures, NSString *dpkg, NSString *scratch) 
     NSFileManager *files = [NSFileManager defaultManager];
     NSString *reports = [scratch stringByAppendingPathComponent:@"service-reports"];
     [files createDirectoryAtPath:reports withIntermediateDirectories:YES attributes:nil error:NULL];
+    // Copies keep the fixture's date; the system writes a report as the
+    // crash happens.
     void (^add)(NSString *) = ^(NSString *name) {
-        [files copyItemAtPath:[fixtures stringByAppendingPathComponent:name]
-                       toPath:[reports stringByAppendingPathComponent:name]
-                        error:NULL];
+        NSString *copy = [reports stringByAppendingPathComponent:name];
+        [files copyItemAtPath:[fixtures stringByAppendingPathComponent:name] toPath:copy error:NULL];
+        [files setAttributes:@{ NSFileModificationDate : [NSDate date] } ofItemAtPath:copy error:NULL];
     };
     for (NSString *name in @[ @"segv.ips", @"exception.ips", @"app-fault.ips", @"no-tweaks.ips", @"hang.ips",
                               @"malformed.ips" ]) {
@@ -796,6 +798,23 @@ static void test_service(NSString *fixtures, NSString *dpkg, NSString *scratch) 
     }];
     CHECK(springboard != NSNotFound &&
           [entries[springboard][BurrowCrashLogPackages][@"Foo"][BurrowPackageVersion] isEqualToString:@"1.2"]);
+
+    // Reports read long after they were written, as after an update of
+    // Burrow, are logged, but Safe Mode does not count them. The same crash
+    // loop read as it happens turns every tweak off.
+    for (NSNumber *later in @[ @0, @40, @70 ]) {
+        NSString *stale = repeat_fixture(fixtures, @"loop1.ips", reports, later.doubleValue, @{});
+        [files setAttributes:@{ NSFileModificationDate : [NSDate dateWithTimeIntervalSinceNow:-3600] }
+                ofItemAtPath:[reports stringByAppendingPathComponent:stale]
+                       error:NULL];
+    }
+    CHECK([service scan] == 3);
+    CHECK(read_plist(paths.settingsPath)[@"DisabledInProcesses"][@"backboardd"] == nil);
+    for (NSNumber *later in @[ @600, @640, @670 ]) {
+        repeat_fixture(fixtures, @"loop1.ips", reports, later.doubleValue, @{});
+    }
+    CHECK([service scan] == 3);
+    CHECK([read_plist(paths.settingsPath)[@"DisabledInProcesses"][@"backboardd"] isEqual:@[ @"*" ]]);
 }
 
 // The guard: SpringBoard crashing twice in the trial, or any crash inside
