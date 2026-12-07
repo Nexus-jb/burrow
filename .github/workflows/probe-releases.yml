@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Lists the .deb files that tweaks with open crash reports publish in their
+# GitHub releases, for the Safe Mode accuracy study. Prints links only.
+name: Release check
+
+on:
+  push:
+    branches: ["probe/releases"]
+
+permissions:
+  contents: read
+
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    steps:
+      - name: List the releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for repo in MTACS/Vitreux therealhoodboy/ModernRingtones crazymind90/LSSeconds MoarTweaks/CCAster \
+              winaviation-tweaks/liquidass RUGMJ/pinnacle Loy6410/ios16-tweaks joshuaseltzer/Sleeper Jond-ie/crest \
+              acquitelol/flora Skittyblock/SixLS MTACS/Lynx2 miki-fp/griddy khanhduytran0/TrollPad Leviidev/Husk \
+              MTACS/N95 3h6-1/IMRead sergealagon/Immortalizer; do
+            echo "== $repo"
+            gh api "repos/$repo/releases?per_page=5" --jq '.[] | "  \(.tag_name) \(.published_at[0:10]) " + ([.assets[] | select(.name|endswith(".deb")) | .browser_download_url] | join(" "))' 2>&1 | head -6
+          done
