@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The Safe Mode accuracy study: runs Burrow's crash analyzer on crash reports
+# that people posted in public issues. The reports, the issues' comments and
+# the results are encrypted for the study's key before they are uploaded,
+# so this repository never republishes them.
+name: Crash report study
+
+on:
+  push:
+    branches: ["study/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  study:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Fetch the issues, their comments and attachments
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I study/fetch.py study/issues.txt work > fetch.log 2>&1; tail -n 5 fetch.log; mv fetch.log work/
+      - name: Find the crash reports
+        run: python3 -I study/extract.py work
+      - name: Build the analyzer
+        run: |
+          clang -fobjc-arc -Wall -Wextra -O1 -Isafemode safemode/crash_report.m safemode/crash_analysis.m \
+            study/analyze.m -framework Foundation -o analyze
+      - name: Analyze every report
+        run: |
+          find work -path '*/reports/*.ips' -print0 | sort -z | xargs -0 ./analyze > work/results.jsonl
+          wc -l < work/results.jsonl
+      - name: Encrypt the results
+        run: |
+          tar -czf study.tgz work
+          openssl smime -encrypt -binary -aes256 -in study.tgz -outform DER -out study.p7m study/recipient.pem
+          rm -rf study.tgz work
+      - uses: actions/upload-artifact@v4
+        with:
+          name: study
+          path: study.p7m
+          retention-days: 1
