@@ -85,6 +85,9 @@ static NSDictionary *analyze(NSString *path) {
     result[@"crash"] = @(report.isCrash);
     result[@"converted"] = @([body[@"_converted_from_text"] boolValue]);
     result[@"unlistedTweaks"] = body[@"_unlisted_tweaks"] ?: @[];
+    result[@"format"] = body[@"_format"] ?: ([body[@"_converted_from_text"] boolValue] ? @"text" : @"json");
+    // The tweak the crash reporter that wrote the report blamed, if it did.
+    result[@"reporterCulprit"] = body[@"_culprit"] ?: [NSNull null];
     result[@"tweakDirectories"] = directories.array;
     result[@"roots"] = roots.array;
     result[@"tweaks"] = analysis.tweaks;

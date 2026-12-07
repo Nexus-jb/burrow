@@ -122,7 +122,7 @@ class TextReport:
         return frame
 
     def frames_after(self, heading):
-        match = re.search(r"^" + heading + r"\s*$", self.text, re.MULTILINE)
+        match = re.search(r"^" + heading + r".*$", self.text, re.MULTILINE)
         if not match:
             return None
         lines = self.text[match.end():].lstrip("\n").splitlines()
@@ -148,10 +148,10 @@ class TextReport:
     def to_ips(self):
         crashed = self.frames_after(r"Thread \d+ Crashed:")
         thread_name = None
-        match = re.search(r"^Thread (\d+) Crashed:", self.text, re.MULTILINE)
+        match = re.search(r"^Thread (\d+) Crashed::?\s*(.*?)\s*$", self.text, re.MULTILINE)
         if match:
             named = re.search(r"^Thread " + match.group(1) + r" name:\s*(.+?)\s*$", self.text, re.MULTILINE)
-            thread_name = named.group(1) if named else None
+            thread_name = named.group(1) if named else (match.group(2) or None)
         exception_type = header_value(self.text, "Exception Type")
         termination = header_value(self.text, "Termination Reason") or ""
         watchdog = re.search(r"8badf00d", termination + (header_value(self.text, "Exception Codes") or ""), re.I)
@@ -218,6 +218,88 @@ class TextReport:
         return json.dumps(header) + "\n" + json.dumps(body, indent=1)
 
 
+CR4SHED_FRAME = re.compile(r"^\s*(\d+)\s+(.+?)\s+(" + HEX + r")\s+(" + HEX + r")\s*\+\s*(" + HEX + r"|\d+)\s*(?://\s*(.*))?$")
+
+
+def cr4shed_reports(text):
+    """Reports from Cr4shed and its successors: a call stack, the loaded
+    images by path, and the tweak Cr4shed itself blamed."""
+    reports = []
+    starts = [m.start() for m in re.finditer(r"^Date: .*\n(?:.*\n){0,3}?(?:Process|Bundle id): ", text, re.MULTILINE)]
+    for i, start in enumerate(starts):
+        segment = text[start : starts[i + 1] if i + 1 < len(starts) else len(text)]
+        stack = re.search(r"^Call stack:\s*$", segment, re.MULTILINE)
+        loaded = re.search(r"^Loaded images:\s*$", segment, re.MULTILINE)
+        if not stack or not loaded:
+            continue
+        images = []
+        for line in segment[loaded.end():].splitlines():
+            match = re.match(r"^\s*\d+:\s+(/.+?)(?:\s+\(Version: [^)]*\))?\s*$", line)
+            if match:
+                path = match.group(1)
+                images.append({"name": os.path.basename(path), "path": path, "uuid": None, "base": 0, "size": 0})
+            elif images and not line.strip():
+                break
+        if not images:
+            continue
+        listed = len(images)
+        by_name = {}
+        for index, image in enumerate(images):
+            by_name.setdefault(image["name"], index)
+        frames = []
+        for line in segment[stack.end():].lstrip("\n").splitlines():
+            match = CR4SHED_FRAME.match(line)
+            if not match:
+                break
+            _, name, _, _, offset, symbol = match.groups()
+            name = name.strip()
+            index = by_name.get(name)
+            if index is None:
+                images.append({"name": name, "path": APPLE_PATHS.get(name), "uuid": None, "base": 0, "size": 0})
+                index = by_name[name] = len(images) - 1
+            frame = {"imageIndex": index, "imageOffset": number(offset)}
+            if symbol and symbol.strip():
+                frame["symbol"] = symbol.strip()
+            frames.append(frame)
+        if not frames:
+            continue
+        process = header_value(segment, "Process") or images[0]["name"]
+        device = header_value(segment, "Device") or ""
+        version = re.search(r"iOS ([\d.]+)", device)
+        header = {
+            "bug_type": "309",
+            "name": process,
+            "app_name": process,
+            "os_version": f"iPhone OS {version.group(1)}" if version else None,
+            "bundleID": header_value(segment, "Bundle id"),
+        }
+        exception_type = header_value(segment, "Exception type") or ""
+        signal = re.search(r"\((SIG\w+)\)", exception_type)
+        body = {
+            "_converted_from_text": True,
+            "_format": "cr4shed",
+            "_culprit": header_value(segment, "Culprit"),
+            "_unlisted_tweaks": sorted(
+                {
+                    i["name"]
+                    for i in images[listed:]
+                    if not i["path"] and i["name"].endswith(".dylib") and not i["name"].startswith("lib")
+                }
+            ),
+            "procName": process,
+            "procPath": images[0]["path"],
+            "exception": {"type": exception_type.split(" ")[0] or None, "signal": signal.group(1) if signal else None},
+            "usedImages": images,
+            "threads": [{"triggered": True, "frames": frames, "name": header_value(segment, "Thread name")}],
+            "faultingThread": 0,
+        }
+        reason = header_value(segment, "Reason") or ""
+        if reason and not reason.startswith(exception_type.split(" ")[0] or "~"):
+            body["exceptionReason"] = {"name": "NSException", "composed_message": reason}
+        reports.append(json.dumps(header) + "\n" + json.dumps(body, indent=1))
+    return reports
+
+
 def json_reports(text):
     """JSON reports in a text: a header object on one line, then the body."""
     decoder = json.JSONDecoder()
@@ -241,7 +323,12 @@ def json_reports(text):
         try:
             body, body_end = decoder.raw_decode(text, rest)
         except ValueError:
-            body, body_end = None, end
+            # People hide some values as <redacted>, which is not JSON.
+            try:
+                body, _ = decoder.raw_decode(re.sub(r":\s*<redacted>", ": null", text[rest:]))
+                body_end = len(text)
+            except ValueError:
+                body, body_end = None, end
         if isinstance(body, dict) and "threads" in body and str(header.get("bug_type")) == "309":
             found.append((json.dumps(header) + "\n" + json.dumps(body, indent=1), body_end))
         else:
@@ -287,7 +374,7 @@ def main():
                     continue
                 if name.endswith(".json") and root == directory:
                     continue
-                reports = json_reports(text) + text_reports(text)
+                reports = json_reports(text) + text_reports(text) + cr4shed_reports(text)
                 for number_in_file, report in enumerate(reports):
                     key = report.split("\n", 1)[1][:2000]
                     if key in seen:
