@@ -425,6 +425,30 @@ NSArray<NSString *> *BurrowJailbreakLibraries(NSString *path, NSArray<NSString *
     return found.array;
 }
 
+NSArray<NSString *> *BurrowLinkedLibraries(NSString *path) {
+    uint32_t count = 0;
+    NSData *commands = read_load_commands(path, &count);
+    NSMutableArray<NSString *> *names = [NSMutableArray array];
+    size_t cursor = 0;
+    for (uint32_t i = 0; commands && i < count && cursor + 12 <= commands.length; i++) {
+        uint32_t words[3];
+        memcpy(words, (const uint8_t *)commands.bytes + cursor, sizeof words);
+        uint32_t cmd = words[0], size = words[1];
+        if (size < 12 || cursor + size > commands.length) {
+            break;
+        }
+        if (cmd == LC_LOAD_DYLIB || cmd == LC_LOAD_WEAK_DYLIB || cmd == LC_REEXPORT_DYLIB ||
+            cmd == LC_LOAD_UPWARD_DYLIB) {
+            NSString *name = command_string(commands, cursor, size, words[2]);
+            if (name.length) {
+                [names addObject:name];
+            }
+        }
+        cursor += size;
+    }
+    return names;
+}
+
 NSDictionary<NSString *, NSArray<NSString *> *> *BurrowImportedSymbols(NSString *path,
                                                                        NSArray<NSString *> *libraryNames) {
     uint32_t count = 0;

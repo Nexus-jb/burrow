@@ -12,7 +12,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface BurrowCrashAnalysis : NSObject
 // The tweaks in the process, sorted by name: those on the threads' stacks,
-// the only images reports list, and the tweak Burrow's loader was opening.
+// the only images reports list, the tweak Burrow's loader was opening, and,
+// with the analyzer's filters, those whose filters surely matched.
 @property (nonatomic, readonly, copy) NSArray<NSString *> *tweaks;
 // Where each of those tweaks is on disk, when known.
 @property (nonatomic, readonly, copy) NSDictionary<NSString *, NSString *> *tweakPaths;
@@ -23,7 +24,13 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly, copy) NSString *reason;
 @end
 
+@class BurrowTweakFilters;
+
 @interface BurrowCrashAnalyzer : NSObject
+
+// With filters, a report's tweaks include those the loader loaded by their
+// filters, though no image of theirs is in the report. Nil by default.
+@property (nonatomic, strong, nullable) BurrowTweakFilters *filters;
 
 // tweakDirectories and jailbreakRoots list each directory under every path
 // a crash report may use for it, such as /var/jb and its real path.

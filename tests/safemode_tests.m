@@ -20,6 +20,7 @@
 #import "service.h"
 #import "state.h"
 #import "switch.h"
+#import "tweak_filters.h"
 
 #include "jbroot.h"
 
@@ -724,10 +725,12 @@ static void test_service(NSString *fixtures, NSString *dpkg, NSString *scratch) 
     NSFileManager *files = [NSFileManager defaultManager];
     NSString *reports = [scratch stringByAppendingPathComponent:@"service-reports"];
     [files createDirectoryAtPath:reports withIntermediateDirectories:YES attributes:nil error:NULL];
+    // Copies keep the fixture's date; the system writes a report as the
+    // crash happens.
     void (^add)(NSString *) = ^(NSString *name) {
-        [files copyItemAtPath:[fixtures stringByAppendingPathComponent:name]
-                       toPath:[reports stringByAppendingPathComponent:name]
-                        error:NULL];
+        NSString *copy = [reports stringByAppendingPathComponent:name];
+        [files copyItemAtPath:[fixtures stringByAppendingPathComponent:name] toPath:copy error:NULL];
+        [files setAttributes:@{ NSFileModificationDate : [NSDate date] } ofItemAtPath:copy error:NULL];
     };
     for (NSString *name in @[ @"segv.ips", @"exception.ips", @"app-fault.ips", @"no-tweaks.ips", @"hang.ips",
                               @"malformed.ips" ]) {
@@ -795,6 +798,23 @@ static void test_service(NSString *fixtures, NSString *dpkg, NSString *scratch) 
     }];
     CHECK(springboard != NSNotFound &&
           [entries[springboard][BurrowCrashLogPackages][@"Foo"][BurrowPackageVersion] isEqualToString:@"1.2"]);
+
+    // Reports read long after they were written, as after an update of
+    // Burrow, are logged, but Safe Mode does not count them. The same crash
+    // loop read as it happens turns every tweak off.
+    for (NSNumber *later in @[ @0, @40, @70 ]) {
+        NSString *stale = repeat_fixture(fixtures, @"loop1.ips", reports, later.doubleValue, @{});
+        [files setAttributes:@{ NSFileModificationDate : [NSDate dateWithTimeIntervalSinceNow:-3600] }
+                ofItemAtPath:[reports stringByAppendingPathComponent:stale]
+                       error:NULL];
+    }
+    CHECK([service scan] == 3);
+    CHECK(read_plist(paths.settingsPath)[@"DisabledInProcesses"][@"backboardd"] == nil);
+    for (NSNumber *later in @[ @600, @640, @670 ]) {
+        repeat_fixture(fixtures, @"loop1.ips", reports, later.doubleValue, @{});
+    }
+    CHECK([service scan] == 3);
+    CHECK([read_plist(paths.settingsPath)[@"DisabledInProcesses"][@"backboardd"] isEqual:@[ @"*" ]]);
 }
 
 // The guard: SpringBoard crashing twice in the trial, or any crash inside
@@ -1178,6 +1198,137 @@ static NSData *macho_importer(void) {
     [data appendBytes:symbols length:sizeof symbols];
     [data appendBytes:strings length:sizeof strings];
     return data;
+}
+
+// A crash with no tweak code on any stack, as reports from iOS 15 and later
+// list only the images on the threads' stacks: the tweaks the loader surely
+// loaded are found by their filters, and Safe Mode counts the crash.
+static void test_tweak_filters(NSString *fixtures, NSString *scratch) {
+    NSFileManager *files = [NSFileManager defaultManager];
+    NSString *root = [scratch stringByAppendingPathComponent:@"filters-root"];
+    NSString *tweaks = [root stringByAppendingPathComponent:@"var/jb/usr/lib/TweakInject"];
+    NSString *app = [root stringByAppendingPathComponent:@"Applications/Preferences.app"];
+    NSString *kit = [root stringByAppendingPathComponent:@"System/Library/Frameworks/ExampleKit.framework"];
+    NSString *listed = [root stringByAppendingPathComponent:@"System/Library/PrivateFrameworks/Preferences.framework"];
+    for (NSString *directory in @[ tweaks, app, kit, listed ]) {
+        [files createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:NULL];
+    }
+    // The executable loads ExampleKit directly; the report lists the
+    // Preferences framework, which is on the crashed thread.
+    CHECK([macho_library(0, @[
+        @[ @(LC_LOAD_DYLIB), [kit stringByAppendingPathComponent:@"ExampleKit"] ],
+        @[ @(LC_LOAD_WEAK_DYLIB), @"/System/Library/Frameworks/Missing.framework/Missing" ],
+        @[ @(LC_LOAD_DYLIB), @"@rpath/Private.framework/Private" ],
+    ]) writeToFile:[app stringByAppendingPathComponent:@"Preferences"] atomically:YES]);
+    write_plist(@{ @"CFBundleIdentifier" : @"com.example.kit" }, [kit stringByAppendingPathComponent:@"Info.plist"]);
+    write_plist(@{ @"CFBundleIdentifier" : @"com.example.preferences-framework" },
+                [listed stringByAppendingPathComponent:@"Info.plist"]);
+    CHECK([BurrowLinkedLibraries([app stringByAppendingPathComponent:@"Preferences"]) isEqual:(@[
+        [kit stringByAppendingPathComponent:@"ExampleKit"], @"/System/Library/Frameworks/Missing.framework/Missing",
+        @"@rpath/Private.framework/Private"
+    ])]);
+
+    NSDictionary<NSString *, NSDictionary *> *lists = @{
+        @"ByBundle" : @{ @"Filter" : @{ @"Bundles" : @[ @"com.apple.Preferences" ] } },
+        @"ByExecutable" : @{ @"Filter" : @{ @"Executables" : @[ @"Preferences" ] } },
+        @"ByLinkedFramework" : @{ @"Filter" : @{ @"Bundles" : @[ @"com.example.kit" ] } },
+        @"ByListedImage" : @{ @"Filter" : @{ @"Bundles" : @[ @"com.example.preferences-framework" ] } },
+        @"InLowerCase" : @{ @"Filter" : @{ @"Bundles" : @[ @"Com.Example.Kit" ] } },
+        @"OldEnough" : @{ @"Filter" : @{ @"Executables" : @[ @"Preferences" ], @"CoreFoundationVersion" : @[ @0 ] } },
+        @"TooNew" : @{ @"Filter" : @{ @"Executables" : @[ @"Preferences" ], @"CoreFoundationVersion" : @[ @1e9 ] } },
+        @"TwoBounds" : @{ @"Filter" : @{ @"Executables" : @[ @"Preferences" ], @"CoreFoundationVersion" : @[ @0, @1e9 ] } },
+        @"ByClass" : @{ @"Filter" : @{ @"Classes" : @[ @"PSTableCell" ] } },
+        @"Elsewhere" : @{ @"Filter" : @{ @"Bundles" : @[ @"com.apple.springboard" ], @"Executables" : @[ @"SpringBoard" ] } },
+        @"OffHere" : @{ @"Filter" : @{ @"Executables" : @[ @"Preferences" ] } },
+        @"OffByName" : @{ @"Filter" : @{ @"Executables" : @[ @"Preferences" ] } },
+        @"OffEverywhere" : @{ @"Filter" : @{ @"Executables" : @[ @"Preferences" ] } },
+        @"Manager" : @{ @"Filter" : @{ @"Executables" : @[ @"Preferences" ] }, @"IsTweakManager" : @YES },
+        @"NoFilter" : @{ @"Bundles" : @[ @"com.apple.Preferences" ] },
+    };
+    for (NSString *name in lists) {
+        [[NSData data] writeToFile:[tweaks stringByAppendingPathComponent:[name stringByAppendingString:@".dylib"]]
+                        atomically:YES];
+        write_plist(lists[name], [tweaks stringByAppendingPathComponent:[name stringByAppendingString:@".plist"]]);
+    }
+    // A filter with no tweak beside it.
+    write_plist(@{ @"Filter" : @{ @"Executables" : @[ @"Preferences" ] } },
+                [tweaks stringByAppendingPathComponent:@"Orphan.plist"]);
+    NSString *settings = [root stringByAppendingPathComponent:@"loader.plist"];
+    write_plist(@{
+        @"DisabledTweaks" : @[ @"OffEverywhere" ],
+        @"DisabledInProcesses" : @{ @"com.apple.Preferences" : @[ @"OffHere" ], @"Preferences" : @[ @"OffByName" ] }
+    },
+                settings);
+
+    NSString *reports = [scratch stringByAppendingPathComponent:@"filters-reports"];
+    NSDictionary *here = @{ @"/ROOT" : root };
+    NSString *first = repeat_fixture(fixtures, @"stackless.ips", reports, 0, here);
+    BurrowCrashReport *report = fixture(reports, first);
+    NSArray *expected =
+        @[ @"ByBundle", @"ByExecutable", @"ByLinkedFramework", @"ByListedImage", @"InLowerCase", @"Manager", @"OldEnough" ];
+    BurrowTweakFilters *filters = [[BurrowTweakFilters alloc] initWithTweakDirectory:tweaks settingsPath:settings];
+    CHECK([[filters tweaksLoadedInReport:report] isEqual:expected]);
+    CHECK([[filters pathOfTweak:@"ByBundle"] isEqualToString:[tweaks stringByAppendingPathComponent:@"ByBundle.dylib"]]);
+    // Without settings nothing is turned off; settings that cannot be read
+    // make the loader load nothing.
+    NSArray *all = [[[[BurrowTweakFilters alloc] initWithTweakDirectory:tweaks
+                                                           settingsPath:[root stringByAppendingPathComponent:@"none.plist"]]
+        tweaksLoadedInReport:report] copy];
+    CHECK(all.count == expected.count + 3 && [all containsObject:@"OffHere"] && [all containsObject:@"OffByName"] &&
+          [all containsObject:@"OffEverywhere"]);
+    NSString *broken = [root stringByAppendingPathComponent:@"broken.plist"];
+    write_plist(@{ @"DisabledTweaks" : @"OffEverywhere" }, broken);
+    CHECK([[[BurrowTweakFilters alloc] initWithTweakDirectory:tweaks settingsPath:broken] tweaksLoadedInReport:report]
+              .count == 0);
+    // A tweak manager is loaded only with another tweak.
+    NSString *alone = [root stringByAppendingPathComponent:@"ManagerOnly"];
+    [files createDirectoryAtPath:alone withIntermediateDirectories:YES attributes:nil error:NULL];
+    for (NSString *name in @[ @"Manager", @"ByClass" ]) {
+        for (NSString *extension in @[ @"dylib", @"plist" ]) {
+            NSString *file = [name stringByAppendingPathExtension:extension];
+            [files copyItemAtPath:[tweaks stringByAppendingPathComponent:file]
+                           toPath:[alone stringByAppendingPathComponent:file]
+                            error:NULL];
+        }
+    }
+    CHECK([[[BurrowTweakFilters alloc] initWithTweakDirectory:alone settingsPath:settings] tweaksLoadedInReport:report]
+              .count == 0);
+
+    // The analyzer: no tweak without the filters, as before; with them, the
+    // tweaks and no suspect.
+    BurrowCrashAnalyzer *analyzer =
+        [[BurrowCrashAnalyzer alloc] initWithTweakDirectories:@[ tweaks ]
+                                               jailbreakRoots:@[ [root stringByAppendingPathComponent:@"var/jb"] ]];
+    CHECK([analyzer analyzeReport:report].tweaks.count == 0);
+    analyzer.filters = filters;
+    BurrowCrashAnalysis *analysis = [analyzer analyzeReport:report];
+    CHECK([analysis.tweaks isEqual:expected]);
+    CHECK(analysis.culprit == nil);
+    CHECK([analysis.tweakPaths[@"ByExecutable"]
+        isEqualToString:[tweaks stringByAppendingPathComponent:@"ByExecutable.dylib"]]);
+    CHECK([analysis.reason
+        isEqualToString:@"EXC_BAD_ACCESS (SIGSEGV) in Preferences (-[PSTableCell refreshCellContentsWithSpecifier:] + 624)"]);
+
+    // Safe Mode: three such crashes within two minutes turn every tweak off
+    // in Settings. After that no tweak is loaded there, and a crash is left
+    // alone.
+    BurrowSafeMode *safe_mode =
+        [[BurrowSafeMode alloc] initWithAnalyzer:analyzer
+                                    settingsPath:settings
+                                       statePath:[root stringByAppendingPathComponent:@"safe-mode.plist"]];
+    NSDictionary *event = nil;
+    CHECK(handle(safe_mode, reports, first, &event) == BurrowSafeModeNoCulprit);
+    CHECK(handle(safe_mode, reports, repeat_fixture(fixtures, @"stackless.ips", reports, 16, here), &event) ==
+          BurrowSafeModeNoCulprit);
+    CHECK(handle(safe_mode, reports, repeat_fixture(fixtures, @"stackless.ips", reports, 34, here), &event) ==
+          BurrowSafeModeTurnedOffAll);
+    CHECK([event[BurrowSafeModeEventProcess] isEqualToString:@"com.apple.Preferences"]);
+    CHECK([event[BurrowSafeModeEventReason]
+        isEqualToString:@"crashed 3 times within 120 seconds, and no tweak was suspected"]);
+    CHECK([read_plist(settings)[@"DisabledInProcesses"][@"com.apple.Preferences"] containsObject:@"*"]);
+    CHECK([filters tweaksLoadedInReport:report].count == 0);
+    CHECK(handle(safe_mode, reports, repeat_fixture(fixtures, @"stackless.ips", reports, 50, here), &event) ==
+          BurrowSafeModeIgnored);
 }
 
 // Reading what a process has loaded, on this very process, and reading
@@ -1571,6 +1722,7 @@ int main(int argc, char **argv) {
                    [dir stringByAppendingPathComponent:@"safemode-dpkg"], scratch);
         test_engine_guard([dir stringByAppendingPathComponent:@"safemode-fixtures"],
                           [dir stringByAppendingPathComponent:@"safemode-dpkg"], scratch);
+        test_tweak_filters([dir stringByAppendingPathComponent:@"safemode-fixtures"], scratch);
         test_switch(scratch);
         test_roothide_switch(scratch);
         test_inspect(scratch);

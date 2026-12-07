@@ -30,6 +30,10 @@ NSString *_Nullable BurrowArm64eABI(NSString *path);
 // @executable_path are left out: they depend on the process.
 NSArray<NSString *> *BurrowJailbreakLibraries(NSString *path, NSArray<NSString *> *roots);
 
+// The install names of the libraries a Mach-O file loads directly, read
+// from its arm64e slice (or its first slice without one), in load order.
+NSArray<NSString *> *BurrowLinkedLibraries(NSString *path);
+
 // The symbols, without their leading underscore, that a Mach-O file imports
 // from each library it loads whose file name is one of libraryNames, keyed
 // by the library's install name. Read from the symbol table of its arm64e

@@ -51,6 +51,39 @@ Safe Mode recognizes tweaks by UUID: it reads the UUIDs of every tweak in
 the tweak directory and matches them against the report's images. A path
 inside the tweak directory is a second way to recognize one.
 
+## Tweaks with no code on a stack
+
+A crash can have no tweak code on any stack, though tweaks were loaded: a
+crash in Apple's code drawing a tweak's settings, or one on memory a tweak
+freed earlier. Such a report lists no tweak at all. To count these crashes,
+burrowd also reads each tweak's filter, the way Burrow's loader does (see
+[loader.md](loader.md)), and the loader settings, which turn tweaks off. A
+tweak counts as loaded when its filter surely matched the crashed process:
+
+- by `Executables`, the name of the process's executable;
+- by `Bundles`, the process's own bundle identifier, or the bundle of an
+  image the report lists or of a library the executable loads directly,
+  also in lower case as in the loader;
+- with `CoreFoundationVersion`, when present, matched as the loader does.
+
+A filter that matches only by `Classes`, or by a bundle the process loaded
+some other way, cannot be checked once the process is gone, so its tweak is
+not counted. A tweak manager counts only with another tweak. Tweaks found
+this way are never suspected: no frame of theirs is in the report. They
+make the crash one with tweaks loaded, so it is logged, and three of them
+within two minutes turn every tweak off in that process (below).
+
+On an iPhone 14 Pro Max with iOS 16.3.1, turning on a Lynx 2 option crashed
+Settings in `-[PSTableCell refreshCellContentsWithSpecifier:]`, four times
+within a minute. The reports listed no tweak, so Safe Mode had ignored
+them. With the filters, the same crashes listed the six tweaks loaded in
+Settings, Lynx among them, and Safe Mode turned every tweak off there.
+
+Some tweaks are still missed: in SpringBoard, Lynx 2's filter names
+`com.apple.UIKit`, which SpringBoard loads through its private
+SpringBoard framework, not directly, so Lynx was not listed among the
+tweaks loaded there. Every tweak matched by `com.apple.springboard` was.
+
 ## What Burrow's loader leaves in a report
 
 While Burrow's loader opens a tweak, it names the thread
@@ -113,8 +146,16 @@ Crashes at different places in a tweak, or in different processes, do not
 add up. Once Safe Mode turned tweaks off in a process, it forgets that
 process's crashes and counts again.
 
-Reports from processes with no tweak loaded, and reports that are not
-crashes (hangs, memory reports), are ignored. Each report is handled once.
+Reports from processes with no tweak loaded, neither in the report nor by
+the filters, and reports that are not crashes (hangs, memory reports), are
+ignored. Each report is handled once.
+
+Safe Mode stops crashes while they keep happening. burrowd reads a new
+report within seconds; one it reads more than 10 minutes after it was
+written is logged, but Safe Mode does not count it. Such reports come from
+before an update of Burrow that counts more crashes: when finding tweaks by
+their filters came in, a day-old crash loop of `replaykitangel` would
+otherwise have turned every tweak off there.
 
 ## What it records
 
@@ -281,11 +322,20 @@ read.
   lists alone; crashes at other places or in other processes do not add
   up; and three crashes at three places within two minutes turn every
   tweak off.
+- A crash in Settings with no tweak on any stack, and a tweak directory and
+  loader settings made for it: the tweaks found by their filters (by
+  executable, by the process's bundle, by a library the executable loads,
+  by an image the report lists, in lower case, by CoreFoundation version),
+  none for a filter by class, a tweak turned off, a tweak manager alone or
+  settings that are not valid; then three such crashes within two minutes
+  turn every tweak off in Settings, and a fourth is ignored.
 - The crash log with the same reports and a small dpkg database in
   `tests/safemode/dpkg`: the tweak and package names, the kept copy, the
   skipped reports, and the oldest entries going first.
 - The burrowd service with the same reports: each report handled once,
-  and Safe Mode only for crashes after the date it was turned on.
+  Safe Mode only for crashes after the date it was turned on, and a crash
+  loop logged but not counted when its reports are read an hour after they
+  were written.
 - Real crashes: `crash-target` loads three test tweaks through the test
   build of the loader. `SegvTweak` writes through a null pointer and
   `ThrowTweak` throws an uncaught exception; `Innocent` does nothing. The
@@ -310,6 +360,7 @@ Device results:
 | iPhone 14 Pro Max | A16 | 16.3.1 | Dopamine, rootless, Burrow's loader and engine | 0.1.0~rc.1, then burrow-tests 0.0.0~dev.151 | With 0.1.0~rc.1, `burrow-tests probe` failed: "the probe tweak was not loaded", since Safe Mode had turned it off in `burrow-crash-probe` after earlier runs. With dev.151, `sudo burrow-tests probe` turned it back on first; the probe crashed, and burrowd logged the crash and blamed the probe tweak |
 | iPhone 14 Pro Max | A16 | 16.3.1 | Dopamine, rootless, Burrow's loader and engine | 0.0.0~dev.165, burrow-tests 0.0.0~dev.169 | Repeated crashes only. `sudo burrow-tests probe`: three crashes, each only suspected until the third turned off the probe's package, `BurrowCrashProbe` and `BurrowSpringBoardProbe`, in `burrow-crash-probe` only. `sudo burrow-tests springboard`, three times: after the first two SpringBoard crashes nothing was turned off; the third turned the package off in `com.apple.springboard`, and the other tweaks kept loading. Codling listed the package as one row and turned both tweaks back on together |
 | iPhone XS Max | A12 | 18.1.1 | RootHide Dopamine, Burrow's loader | 0.0.0~dev.169 | `sudo burrow-tests probe`: three crashes, each suspected, with the package read from RootHide's dpkg database; the third turned off both tweaks of the package in `burrow-crash-probe`, found through the hidden root |
+| iPhone 14 Pro Max | A16 | 16.3.1 | Dopamine, rootless, Burrow's loader and engine | 0.1.0~rc.5, then 0.0.0~dev.180 | Lynx 2 2.5.4, App Switcher > Use custom scaling (a known bug of the tweak). With rc.5, Settings crashed 4 times within a minute and Safe Mode did nothing: the reports listed no tweak. With dev.180, the Settings crashes listed CCSupport, CarBridge, Lynx, PreferenceLoader, SimpleActivationActions and UltraThemes by their filters, and at the third Safe Mode turned every tweak off in `com.apple.Preferences`. SpringBoard then crashed 3 times within two minutes (an uncaught exception, no tweak on the stacks), and Safe Mode turned every tweak off in `com.apple.springboard`; the phone kept working without tweaks there. After Lynx was removed, Turn Every Tweak Back On and a SpringBoard restart loaded every tweak again |
 
 `burrow-tests probe` checks burrowd itself on a device with the Burrow
 package installed. The test package puts the tweak `BurrowCrashProbe` in the

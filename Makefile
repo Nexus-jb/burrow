@@ -43,8 +43,8 @@ LOADER_TEST_SOURCES := src/loader.c src/jbroot.c daemon/state.m tests/loader/twe
 	tests/safemode/dpkg/status
 DARWIN_LIBRARY := $(PORTABLE) src/hook.c src/memory_darwin.c $(OBJC)
 SERVICE := safemode/crash_report.m safemode/crash_analysis.m safemode/safe_mode.m safemode/crash_log.m \
-	safemode/crash_json.m safemode/packages.m safemode/service.m daemon/state.m daemon/switch.m daemon/inspect.m \
-	src/jbroot.c
+	safemode/crash_json.m safemode/packages.m safemode/service.m safemode/tweak_filters.m \
+	daemon/state.m daemon/switch.m daemon/inspect.m src/jbroot.c
 SERVICE_HEADERS := $(wildcard safemode/*.h daemon/*.h)
 
 ifeq ($(shell uname -s),Darwin)
