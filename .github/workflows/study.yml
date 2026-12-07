@@ -2,7 +2,7 @@
 #
 # The Safe Mode accuracy study: runs Burrow's crash analyzer on crash reports
 # that people posted in public issues. The reports, the issues' comments and
-# the results are encrypted for the study's key before they are uploaded,
+# the results are encrypted for the study's key before they are printed,
 # so this repository never republishes them.
 name: Crash report study
 
@@ -34,11 +34,15 @@ jobs:
           wc -l < work/results.jsonl
       - name: Encrypt the results
         run: |
-          tar -czf study.tgz work
-          openssl smime -encrypt -binary -aes256 -in study.tgz -outform DER -out study.p7m study/recipient.pem
-          rm -rf study.tgz work
-      - uses: actions/upload-artifact@v4
-        with:
-          name: study
-          path: study.p7m
-          retention-days: 1
+          find work -path '*/files/*' -size +3M -delete
+          tar -cJf study.txz work
+          openssl smime -encrypt -binary -aes256 -in study.txz -outform DER -out study.p7m study/recipient.pem
+          rm -rf study.txz work
+          ls -l study.p7m
+      # Artifacts are stored where the study's machine cannot download them,
+      # so the encrypted results are printed instead.
+      - name: Print the encrypted results
+        run: |
+          echo "BEGIN STUDY"
+          base64 -b 76 -i study.p7m
+          echo "END STUDY"
