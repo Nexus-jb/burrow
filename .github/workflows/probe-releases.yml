@@ -19,10 +19,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for repo in MTACS/Vitreux therealhoodboy/ModernRingtones crazymind90/LSSeconds MoarTweaks/CCAster \
-              winaviation-tweaks/liquidass RUGMJ/pinnacle Loy6410/ios16-tweaks joshuaseltzer/Sleeper Jond-ie/crest \
-              acquitelol/flora Skittyblock/SixLS MTACS/Lynx2 miki-fp/griddy khanhduytran0/TrollPad Leviidev/Husk \
-              MTACS/N95 3h6-1/IMRead sergealagon/Immortalizer; do
+          for repo in donato-fiore/CalculatorHistory pookjw/DynamicAlert miki-fp/griddy Janisbtw/Glance \
+              MTACS/Vitreux khanhduytran0/TrollPad therealhoodboy/ModernRingtones; do
             echo "== $repo"
-            gh api "repos/$repo/releases?per_page=5" --jq '.[] | "  \(.tag_name) \(.published_at[0:10]) " + ([.assets[] | select(.name|endswith(".deb")) | .browser_download_url] | join(" "))' 2>&1 | head -6
+            gh api "repos/$repo/releases?per_page=8" --jq '.[] | "  \(.tag_name) \(.published_at[0:10]) " + ([.assets[] | select(.name|endswith(".deb")) | .browser_download_url] | join(" "))' 2>&1 | head -9
           done
