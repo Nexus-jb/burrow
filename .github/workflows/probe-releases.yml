@@ -19,8 +19,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for repo in donato-fiore/CalculatorHistory pookjw/DynamicAlert miki-fp/griddy Janisbtw/Glance \
-              MTACS/Vitreux khanhduytran0/TrollPad therealhoodboy/ModernRingtones; do
+          for repo in s-gdn/Atria-iOS17 khanhduytran0/TrollPad; do
             echo "== $repo"
             gh api "repos/$repo/releases?per_page=8" --jq '.[] | "  \(.tag_name) \(.published_at[0:10]) " + ([.assets[] | select(.name|endswith(".deb")) | .browser_download_url] | join(" "))' 2>&1 | head -9
           done
