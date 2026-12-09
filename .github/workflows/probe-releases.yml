@@ -19,7 +19,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for repo in RUGMJ/pinnacle MTACS/N95; do
+          for repo in BesiktasliSeba/MacStatusBarAndDock Gu3hi/Quart17 NoisyFlake/Velvet2 Yves000/NextUp3 \
+              PoomSmart/Return-YouTube-Dislikes; do
             echo "== $repo"
-            gh api "repos/$repo/releases?per_page=8" --jq '.[] | "  \(.tag_name) \(.published_at[0:10]) " + ([.assets[] | select(.name|endswith(".deb")) | .browser_download_url] | join(" "))' 2>&1 | head -9
+            gh api "repos/$repo/releases?per_page=12" --jq '.[] | "  \(.tag_name) \(.published_at[0:10]) " + ([.assets[] | select(.name|endswith(".deb")) | .browser_download_url] | join(" "))' 2>&1 | head -13
           done
