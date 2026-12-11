@@ -127,7 +127,7 @@ static NSError *crash_log_error(NSString *description) {
     if (entry) {
         *entry = nil;
     }
-    if (!report.isCrash) {
+    if (!report.isCrash && !report.hungWhileLoading) {
         return YES;
     }
     BurrowCrashAnalysis *analysis = [_analyzer analyzeReport:report];

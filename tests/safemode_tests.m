@@ -460,6 +460,140 @@ static NSDictionary *record(BurrowCrashLog *log, NSString *dir, NSString *name) 
     return entry;
 }
 
+// Hangs: the watchdog killed a process while Burrow's loader was opening a
+// tweak. For SpringBoard the system writes a stackshot, not a crash report;
+// for an app, a crash report with code 0x8badf00d. What hung is known, so
+// Safe Mode acts on the first one.
+static void test_hangs(NSString *fixtures, NSString *scratch) {
+    NSFileManager *files = [NSFileManager defaultManager];
+    NSString *directory = [scratch stringByAppendingPathComponent:@"hangs"];
+    NSString *dpkg = [directory stringByAppendingPathComponent:@"dpkg"];
+    [files createDirectoryAtPath:[dpkg stringByAppendingPathComponent:@"info"]
+        withIntermediateDirectories:YES
+                         attributes:nil
+                              error:NULL];
+    [@"/var/jb/usr/lib/TweakInject/Foo.dylib\n/var/jb/usr/lib/TweakInject/Foo.plist\n"
+     @"/var/jb/usr/lib/TweakInject/FooHelper.dylib\n"
+        writeToFile:[dpkg stringByAppendingPathComponent:@"info/com.example.foo.list"]
+         atomically:YES
+           encoding:NSUTF8StringEncoding
+              error:NULL];
+    [@"Package: com.example.foo\nStatus: install ok installed\nVersion: 1.2\n"
+        writeToFile:[dpkg stringByAppendingPathComponent:@"status"]
+         atomically:YES
+           encoding:NSUTF8StringEncoding
+              error:NULL];
+    NSString *settings = [directory stringByAppendingPathComponent:@"loader.plist"];
+    write_plist(@{ @"DisabledTweaks" : @[] }, settings);
+    BurrowCrashAnalyzer *analyzer = [[BurrowCrashAnalyzer alloc]
+        initWithTweakDirectories:@[ @"/var/jb/usr/lib/TweakInject", [RealRoot stringByAppendingString:@"/usr/lib/TweakInject"] ]
+                  jailbreakRoots:@[ @"/var/jb", RealRoot ]];
+    BurrowPackageIndex *packages = [[BurrowPackageIndex alloc] initWithDpkgDirectory:dpkg];
+    BurrowSafeMode *safe_mode =
+        [[BurrowSafeMode alloc] initWithAnalyzer:analyzer
+                                    settingsPath:settings
+                                       statePath:[directory stringByAppendingPathComponent:@"safe-mode.plist"]];
+    safe_mode.packages = packages;
+    NSString *copies = [directory stringByAppendingPathComponent:@"copies"];
+
+    // A stackshot holds every process. Only the main thread of the one that
+    // hung counts: not backboardd's, though its name is Burrow's too.
+    BurrowCrashReport *stuck = fixture(fixtures, @"hang-loading.ips");
+    CHECK(stuck && !stuck.isCrash && stuck.isHang && stuck.isWatchdogKill);
+    CHECK([stuck.processName isEqualToString:@"SpringBoard"]);
+    CHECK([stuck.bundleIdentifier isEqualToString:@"com.apple.springboard"]);
+    CHECK([stuck.deviceModel isEqualToString:@"iPhone15,3"]);
+    CHECK(stuck.date && fabs(stuck.date.timeIntervalSince1970 - 1794969600.0) < 1.0);
+    CHECK([stuck.terminationNamespace isEqualToString:@"WATCHDOG"]);
+    CHECK([stuck.terminationReason hasPrefix:@"(1 monitored services unresponsive)"]);
+    CHECK([stuck.crashedThreadName isEqualToString:@"Burrow: loading Foo"]);
+    CHECK([stuck.burrowLoadingTweak isEqualToString:@"Foo"]);
+    CHECK(stuck.hungWhileLoading);
+    CHECK(stuck.crashedThreadFrames.count == 0 && stuck.images.count == 0);
+    BurrowCrashAnalysis *analysis = [analyzer analyzeReport:stuck];
+    CHECK([analysis.tweaks isEqualToArray:@[ @"Foo" ]]);
+    CHECK([analysis.culprit isEqualToString:@"Foo"]);
+    CHECK([analysis.reason isEqualToString:@"killed by the watchdog for not responding while Foo was being loaded"]);
+
+    // The first hang turns off the tweak's package in that process.
+    NSDictionary *event = nil;
+    CHECK(handle(safe_mode, fixtures, @"hang-loading.ips", &event) == BurrowSafeModeTurnedOffTweak);
+    CHECK([event[BurrowSafeModeEventTweak] isEqualToString:@"Foo"]);
+    CHECK([event[BurrowSafeModeEventProcess] isEqualToString:@"com.apple.springboard"]);
+    CHECK([event[BurrowSafeModeEventPackage] isEqualToString:@"com.example.foo"]);
+    CHECK([[BurrowSafeMode describeEvent:event]
+        isEqualToString:@"turned off Foo in com.apple.springboard: the process was killed by the watchdog for not "
+                        @"responding while Foo was being loaded"]);
+    CHECK([safe_mode.events.lastObject[BurrowSafeModeEventReason]
+        isEqualToString:@"in the same package as Foo (com.example.foo), and the process was killed by the watchdog "
+                        @"for not responding while Foo was being loaded"]);
+    CHECK([read_plist(settings)[@"DisabledInProcesses"][@"com.apple.springboard"] isEqual:(@[ @"Foo", @"FooHelper" ])]);
+    CHECK(handle(safe_mode, fixtures, @"hang-loading.ips", &event) == BurrowSafeModeAlreadyHandled);
+    // SpringBoard starts again before burrowd reads the report, so the next
+    // hang can still come: it changes nothing.
+    CHECK(handle(safe_mode, copies, repeat_fixture(fixtures, @"hang-loading.ips", copies, 60, @{}), &event) ==
+          BurrowSafeModeAlreadyHandled);
+    CHECK(safe_mode.events.count == 2);
+
+    // Hangs that do not say what hung are ignored, as before: one while no
+    // tweak was being loaded, one in a stackshot with two processes of that
+    // name, and a stackshot for something other than the watchdog.
+    NSDictionary *unnamed = @{ @"\"name\" : \"Burrow: loading Foo\", " : @"" };
+    NSDictionary *twice = @{ @"\"procname\" : \"backboardd\"" : @"\"procname\" : \"SpringBoard\"" };
+    NSDictionary *other = @{ @"\"namespace\" : \"WATCHDOG\"" : @"\"namespace\" : \"RUNNINGBOARD\"" };
+    for (NSDictionary *replacements in @[ unnamed, twice, other ]) {
+        NSString *name = repeat_fixture(fixtures, @"hang-loading.ips", copies, 120, replacements);
+        BurrowCrashReport *report = fixture(copies, name);
+        CHECK(report && !report.hungWhileLoading && report.burrowLoadingTweak == nil);
+        CHECK(report.isHang == (replacements != other));
+        CHECK(handle(safe_mode, copies, name, &event) == BurrowSafeModeIgnored);
+    }
+    // A stackshot that cannot be read is a report Safe Mode leaves alone.
+    NSData *broken = [@"{\"bug_type\":\"409\",\"name\":\"SpringBoard\"}\nnot JSON" dataUsingEncoding:NSUTF8StringEncoding];
+    BurrowCrashReport *unreadable = [BurrowCrashReport reportWithData:broken error:NULL];
+    CHECK(unreadable && !unreadable.isHang && !unreadable.hungWhileLoading);
+
+    // The crash log keeps the hang, with the tweak and its package.
+    BurrowCrashLog *log = [[BurrowCrashLog alloc] initWithDirectory:[directory stringByAppendingPathComponent:@"crash-log"]
+                                                           analyzer:analyzer
+                                                           packages:packages];
+    NSDictionary *entry = record(log, fixtures, @"hang-loading.ips");
+    CHECK([[BurrowCrashLog describeEntry:entry]
+        isEqualToString:@"com.apple.springboard: suspected Foo (com.example.foo 1.2): killed by the watchdog for not "
+                        @"responding while Foo was being loaded"]);
+    CHECK(record(log, copies, repeat_fixture(fixtures, @"hang-loading.ips", copies, 180, unnamed)) == nil);
+
+    // An app's crash report from the watchdog, with the main thread stuck in
+    // Hangs.dylib while the loader opened it.
+    NSDictionary *app_loading = @{
+        @"\"queue\": \"com.apple.main-thread\"" : @"\"name\": \"Burrow: loading Hangs\", \"queue\": \"com.apple.main-thread\""
+    };
+    NSString *app_hang = repeat_fixture(fixtures, @"watchdog.ips", copies, 0, app_loading);
+    CHECK(fixture(copies, app_hang).isCrash && fixture(copies, app_hang).hungWhileLoading);
+    CHECK(handle(safe_mode, copies, app_hang, &event) == BurrowSafeModeTurnedOffTweak);
+    CHECK([event[BurrowSafeModeEventTweak] isEqualToString:@"Hangs"]);
+    CHECK([event[BurrowSafeModeEventReason]
+        hasPrefix:@"the process was killed by the watchdog for not responding while Hangs was being loaded in Hangs.dylib"]);
+    CHECK([read_plist(settings)[@"DisabledInProcesses"][@"com.example.app"] isEqual:@[ @"Hangs" ]]);
+
+    // burrowd hands a new stackshot to Safe Mode.
+    NSString *reports = [directory stringByAppendingPathComponent:@"reports"];
+    repeat_fixture(fixtures, @"hang-loading.ips", reports, 300, @{ @"Burrow: loading Foo" : @"Burrow: loading Bar" });
+    BurrowServicePaths *paths = [[BurrowServicePaths alloc] init];
+    paths.reportDirectories = @[ reports ];
+    paths.tweakDirectories = @[ @"/var/jb/usr/lib/TweakInject" ];
+    paths.jailbreakRoots = @[ @"/var/jb", RealRoot ];
+    paths.dpkgDirectory = dpkg;
+    paths.settingsPath = [directory stringByAppendingPathComponent:@"service-loader.plist"];
+    paths.safeModeStatePath = [directory stringByAppendingPathComponent:@"service-safe-mode.plist"];
+    paths.crashLogDirectory = [directory stringByAppendingPathComponent:@"service-crashes"];
+    BurrowService *service = [[BurrowService alloc] initWithPaths:paths];
+    service.safeModeSince = stuck.date;
+    CHECK([service scan] == 1);
+    CHECK([read_plist(paths.settingsPath)[@"DisabledInProcesses"] isEqual:(@{ @"com.apple.springboard" : @[ @"Bar" ] })]);
+    CHECK([service.statistics[@"Crashes"] integerValue] == 0);
+}
+
 // On Dopamine, packages list their tweaks under
 // Library/MobileSubstrate/DynamicLibraries, a link to usr/lib/TweakInject,
 // where the loader finds them.
@@ -1710,6 +1844,7 @@ int main(int argc, char **argv) {
         }
         NSString *scratch = @(scratch_template);
         test_fixtures([dir stringByAppendingPathComponent:@"safemode-fixtures"], scratch);
+        test_hangs([dir stringByAppendingPathComponent:@"safemode-fixtures"], scratch);
         test_package_links(scratch);
         test_package_list_root(scratch);
         test_crash_log([dir stringByAppendingPathComponent:@"safemode-fixtures"],

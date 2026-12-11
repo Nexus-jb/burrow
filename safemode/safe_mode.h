@@ -3,7 +3,8 @@
 // Safe Mode: reads crash reports and finds the tweak each crash points to,
 // the suspect. One crash only makes a tweak suspected: Safe Mode turns
 // tweaks off in a process only when it crashes again and again, at the same
-// place in the same tweak, or with no clear suspect. See docs/safe-mode.md.
+// place in the same tweak, or with no clear suspect, or when the watchdog
+// killed it while Burrow's loader was opening a tweak. See docs/safe-mode.md.
 
 #import <Foundation/Foundation.h>
 
@@ -23,7 +24,7 @@ typedef NS_ENUM(NSInteger, BurrowSafeModeAction) {
     // rule.
     BurrowSafeModeNoCulprit,
     // The suspect's tweaks were turned off in the process: the same crash
-    // came again and again.
+    // came again and again, or the process hung while a tweak was loaded.
     BurrowSafeModeTurnedOffTweak,
     // The process crashed again and again with no clear suspect, so every
     // tweak was turned off in it.
@@ -68,9 +69,11 @@ extern NSString *const BurrowSafeModeEventAction;
 // The tweak a crash points to, or nil.
 - (nullable NSString *)culpritOfReport:(BurrowCrashReport *)report frame:(BurrowCrashFrame *_Nullable *_Nullable)frame;
 
-// Handles one crash report: updates the loader settings and records an
-// event for each tweak turned off. *event is the suspect's event, or the
-// one for every tweak. On failure returns NO and changes nothing.
+// Handles one crash report, or a hang while Burrow's loader was opening a
+// tweak (see BurrowCrashReport's hungWhileLoading): updates the loader
+// settings and records an event for each tweak turned off. *event is the
+// suspect's event, or the one for every tweak. On failure returns NO and
+// changes nothing.
 - (BOOL)handleReport:(BurrowCrashReport *)report
                 name:(NSString *)name
               action:(BurrowSafeModeAction *)action

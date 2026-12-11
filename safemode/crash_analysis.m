@@ -366,13 +366,17 @@ static BOOL has_any_prefix(NSString *path, NSArray<NSString *> *prefixes) {
         culprit = [self culpritInFrames:report.crashedThreadFrames inReport:report frame:&frame];
     }
     // A crash in dyld or the Objective-C runtime while Burrow's loader opened
-    // a tweak, before any of its code ran: that tweak is the suspect.
+    // a tweak, before any of its code ran: that tweak is the suspect. So is
+    // the tweak being opened when the process stopped responding, with no
+    // other tweak on the hung thread; a hang stackshot lists no frames.
     BOOL loading = NO;
-    if (!culprit && opening && crashed_in_loader(report)) {
+    if (!culprit && opening && (crashed_in_loader(report) || report.hungWhileLoading)) {
         culprit = opening;
         frame = nil;
         loading = YES;
     }
+    // A hang while a tweak was being opened says so, wherever it stopped.
+    loading = loading || report.hungWhileLoading;
     analysis.culprit = culprit;
     analysis.culpritFrame = culprit ? frame : nil;
 
@@ -389,7 +393,7 @@ static BOOL has_any_prefix(NSString *path, NSArray<NSString *> *prefixes) {
     }
     NSString *what = what_happened(report);
     if (loading) {
-        what = [NSString stringWithFormat:@"%@ while %@ was being loaded", what, culprit];
+        what = [NSString stringWithFormat:@"%@ while %@ was being loaded", what, opening];
     }
     analysis.reason = shortened(where ? [NSString stringWithFormat:@"%@ in %@", what, location_of(where)] : what);
     return analysis;

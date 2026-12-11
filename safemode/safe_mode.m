@@ -260,7 +260,8 @@ static void keep_last(NSMutableArray *list, NSUInteger count) {
         *event = nil;
     }
     NSString *process = report.bundleIdentifier ?: report.processName;
-    if (!report.isCrash || !process.length) {
+    // Of hangs, only those while Burrow's loader was opening a tweak.
+    if (!(report.isCrash || report.hungWhileLoading) || !process.length) {
         return YES;
     }
     BurrowCrashAnalysis *analysis = [_analyzer analyzeReport:report];
@@ -344,20 +345,27 @@ static void keep_last(NSMutableArray *list, NSUInteger count) {
         [crashes removeObjectsAtIndexes:mine];
     };
 
-    if (suspect && same >= SuspectRepeats) {
+    // The watchdog killed the process while Burrow's loader was opening a
+    // tweak: what hung is known, and every hang lasts the watchdog's whole
+    // timeout, so Safe Mode acts on the first one. Waiting for three would
+    // be too late on Dopamine, which turns off every tweak when SpringBoard
+    // has not answered its watchdog for 180 seconds.
+    BOOL hung = suspect && report.hungWhileLoading;
+    if (suspect && (hung || same >= SuspectRepeats)) {
         NSString *package = nil;
         NSArray<NSString *> *tweaks = [self tweaksOfPackageOf:suspect
                                                          path:analysis.tweakPaths[suspect]
                                                       package:&package];
-        NSString *repeated = [NSString stringWithFormat:@"crashed %lu times within %.0f minutes, each time %@",
-                                                        (unsigned long)same, SuspectWindow / 60, analysis.reason];
+        NSString *repeated = hung ? [@"was " stringByAppendingString:analysis.reason]
+                                  : [NSString stringWithFormat:@"crashed %lu times within %.0f minutes, each time %@",
+                                                               (unsigned long)same, SuspectWindow / 60, analysis.reason];
         for (NSString *tweak in tweaks) {
             if (!turn_off(settings, process, tweak)) {
                 continue;
             }
             changed = YES;
             NSString *reason = [tweak isEqualToString:suspect]
-                                   ? repeated
+                                   ? (hung ? [@"the process " stringByAppendingString:repeated] : repeated)
                                    : [NSString stringWithFormat:@"in the same package as %@ (%@), and the process %@",
                                                                 suspect, package, repeated];
             NSMutableDictionary *record = [NSMutableDictionary dictionaryWithDictionary:@{

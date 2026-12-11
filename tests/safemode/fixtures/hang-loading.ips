@@ -1,0 +1,51 @@
+{"app_name":"SpringBoard","timestamp":"2026-11-17 21:40:00.00 -0500","bug_type":"409","os_version":"iPhone OS 16.3.1 (20D67)","name":"SpringBoard","incident_id":"22222222-0000-0000-0000-000000000040","bundleID":"com.apple.springboard","share_with_app_devs":1,"roots_installed":0}
+{
+  "deployVersion" : 210,
+  "variant" : "stackshot",
+  "incident" : "22222222-0000-0000-0000-000000000040",
+  "modelCode" : "iPhone15,3",
+  "osVersion" : {
+    "train" : "iPhone OS 16.3.1",
+    "build" : "20D67"
+  },
+  "captureTime" : "2026-11-17 21:40:00.0000 -0500",
+  "pid" : -1,
+  "bug_type" : "409",
+  "procName" : "SpringBoard",
+  "bundleInfo" : {"CFBundleIdentifier" : "com.apple.springboard"},
+  "termination" : {
+    "flags" : 0,
+    "indicator" : "monitoring timed out for service",
+    "code" : 1,
+    "namespace" : "WATCHDOG",
+    "details" : ["(1 monitored services unresponsive): checkin with service: SpringBoard failed to send ping message, SpringBoard watchdog request handling code likely hung 60 seconds since last successful checkin"]
+  },
+  "stackshot" : {
+    "processByPid" : {
+      "1" : {
+        "pid" : 1,
+        "procname" : "launchd",
+        "threadById" : {
+          "101" : {"id" : 101, "state" : ["TH_WAIT"], "dispatch_queue_label" : "com.apple.main-thread", "userFrames" : [[0, 4096]]}
+        }
+      },
+      "34" : {
+        "pid" : 34,
+        "procname" : "backboardd",
+        "threadById" : {
+          "301" : {"id" : 301, "name" : "Burrow: loading Other", "state" : ["TH_RUN"], "dispatch_queue_label" : "com.apple.main-thread", "userFrames" : [[0, 8192]]}
+        }
+      },
+      "18308" : {
+        "pid" : 18308,
+        "procname" : "SpringBoard",
+        "threadById" : {
+          "3154385" : {"id" : 3154385, "name" : "Burrow: loading Foo", "state" : ["TH_WAIT"], "dispatch_queue_label" : "com.apple.main-thread", "userFrames" : [[0, 12288], [1, 18216], [1, 45696]]},
+          "3154390" : {"id" : 3154390, "name" : "com.apple.uikit.eventfetch-thread", "state" : ["TH_WAIT"], "userFrames" : [[0, 16384]]}
+        }
+      }
+    },
+    "binaryImages" : [["00000000-0000-0000-0000-000000000401", 6442450944, "S"], ["00000000-0000-0000-0000-000000000402", 4308860928, "P"], ["00000000-0000-0000-0000-000000000000", 0, "A"]]
+  },
+  "reportNotes" : ["no shared cache available from the kernel snapshot -- this may impact symbolication"]
+}
