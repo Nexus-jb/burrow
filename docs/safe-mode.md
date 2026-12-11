@@ -7,7 +7,9 @@ into bugs of the system and of each other. So one crash only makes a tweak
 suspected, and Safe Mode turns tweaks off in a process only when it keeps
 crashing: the same crash, at the same place in the same tweak, three times
 within ten minutes, or three crashes within two minutes with no clear
-suspect. It turns off the suspect's whole package in that process only, and
+suspect. The one exception is a process the watchdog killed while Burrow's
+loader was opening a tweak: what hung is known, so the first such hang is
+enough. It turns off the suspect's whole package in that process only, and
 records why. The crash log keeps every crash of a process with tweaks
 loaded, with the suspect and the package it came from. The code is in
 `safemode/`:
@@ -45,6 +47,12 @@ JSON header line and a JSON body. Safe Mode reads:
   read as the crashed thread: a tweak stuck on it, such as one that waits
   for the screen while its constructor runs, is suspected like a crashing
   one.
+
+When the watchdog kills SpringBoard for not responding, the system writes
+no crash report but a stackshot (bug type 409, termination namespace
+`WATCHDOG`): the threads of every process, with no image paths. Safe Mode
+reads only one thing from it: the name of the hung process's main thread
+(below). Other stackshots are not read.
 
 Reports hide parts of some paths, such as `/Users/USER/*/Foo.dylib`, so
 Safe Mode recognizes tweaks by UUID: it reads the UUIDs of every tweak in
@@ -95,6 +103,31 @@ without the shim (see [loader.md](loader.md)). Thread names are cut at 63
 bytes; a cut name is completed from the tweak directory when only one tweak
 starts with it.
 
+## Hangs while a tweak loads
+
+A tweak whose constructor waits, such as for an answer from a server, keeps
+the process from starting. The watchdog kills it after a timeout, 60
+seconds for SpringBoard, and it starts again and hangs again. On Dopamine,
+when SpringBoard has not answered the watchdog for 180 seconds, the
+jailbreak turns off every tweak and restarts userspace: three hangs are
+enough. Counting to three, as for crashes, would be too late.
+
+So when the watchdog killed a process while its hung thread was named
+`Burrow: loading <tweak>`, Safe Mode acts on the first report. It reads the
+name from a SpringBoard stackshot, or from an app's crash report with code
+`0x8badf00d`. The suspect is a tweak on the hung thread's stack, when the
+report lists one, or else the tweak being loaded, and Safe Mode turns off
+its package in that process, as below. The name is known only while a
+tweak loads, so other hangs are ignored, as are stackshots with two
+processes of that name.
+
+On an iPhone 14 Pro Max with iOS 16.3.1 and Dopamine, the beta of a tweak
+waited for the network in its constructor. Two stackshots a minute apart
+named SpringBoard's main thread `Burrow: loading <the tweak>`, and then
+Dopamine turned every tweak off. SpringBoard starts again before burrowd
+reads the first report, so one more hang can still come before the tweak
+is off; two stay under Dopamine's 180 seconds.
+
 A message in a library's `__DATA,__crash_info` section would not do: the
 crash reporter of macOS 14 and later leaves out the messages of libraries
 outside the shared cache, as the tests showed on macOS 15.
@@ -135,6 +168,8 @@ Burrow's loader was opening it). Then:
   [loader.md](loader.md)). The tweaks of one package often work together,
   so one of them alone off can leave the rest broken. The package comes
   from the dpkg database; a tweak no package lists is turned off alone.
+- **A hang while a tweak was being loaded**, once (above): Safe Mode turns
+  off the suspect's package in that process at once.
 - **Three crashes of the process within two minutes**, with no crash
   repeated at the same place, or with no suspect at all: Safe Mode turns
   every tweak off in that process (`*`). This is the safety net for crash
@@ -147,8 +182,8 @@ add up. Once Safe Mode turned tweaks off in a process, it forgets that
 process's crashes and counts again.
 
 Reports from processes with no tweak loaded, neither in the report nor by
-the filters, and reports that are not crashes (hangs, memory reports), are
-ignored. Each report is handled once.
+the filters, and reports that are not crashes (memory reports, and hangs
+other than those above), are ignored. Each report is handled once.
 
 Safe Mode stops crashes while they keep happening. burrowd reads a new
 report within seconds; one it reads more than 10 minutes after it was
@@ -167,6 +202,7 @@ report's file name, and a reason people can read, such as:
 turned off Foo in com.apple.springboard: crashed 3 times within 10 minutes, each time EXC_BAD_ACCESS (SIGSEGV) in Foo.dylib (-[FooView layoutSubviews] + 16)
 turned off FooHelper in com.apple.springboard: in the same package as Foo (com.example.foo), and the process crashed 3 times within 10 minutes, each time EXC_BAD_ACCESS (SIGSEGV) in Foo.dylib (-[FooView layoutSubviews] + 16)
 turned off every tweak in backboardd: crashed 3 times within 120 seconds, and no tweak was suspected
+turned off Foo in com.apple.springboard: the process was killed by the watchdog for not responding while Foo was being loaded
 ```
 
 The events are for the package manager to show, next to a way to turn the
@@ -315,13 +351,17 @@ read.
   uncaught exception thrown by a tweak through a jailbreak library, a crash
   in a jailbreak library in RootHide's hidden root, both exception formats, a crash in the app's own code, a tweak frame too deep
   to suspect, a crash loop, a process without tweaks, a hang report, a
+  SpringBoard stackshot from the watchdog while a tweak loaded, a
   broken report, the same report twice, and settings that are not valid.
   Copies of them, with new incidents and times, are the same crash again:
   one crash changes nothing; the third at the same place turns off the
   suspect's package, a second tweak of it included, and a tweak no package
   lists alone; crashes at other places or in other processes do not add
   up; and three crashes at three places within two minutes turn every
-  tweak off.
+  tweak off. The stackshot turns off the loading tweak's package at once;
+  one without the name, with two processes of that name or not from the
+  watchdog changes nothing, and an app's watchdog report with the name
+  acts at once too.
 - A crash in Settings with no tweak on any stack, and a tweak directory and
   loader settings made for it: the tweaks found by their filters (by
   executable, by the process's bundle, by a library the executable loads,

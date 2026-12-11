@@ -234,12 +234,16 @@ static BOOL outside_images(BurrowCrashFrame *frame) {
             }
             [_seen addObject:path];
             _reports++;
-            if (!report.isCrash) {
+            // Hangs while Burrow's loader opened a tweak are handled as
+            // crashes, but they are not Burrow's own crashes.
+            if (!report.isCrash && !report.hungWhileLoading) {
                 continue;
             }
-            _crashes++;
-            [self guardReport:report analyzer:analyzer];
-            [self engineGuardReport:report analyzer:analyzer];
+            if (report.isCrash) {
+                _crashes++;
+                [self guardReport:report analyzer:analyzer];
+                [self engineGuardReport:report analyzer:analyzer];
+            }
             NSError *error = nil;
             NSDictionary *entry = nil;
             if (![log recordReport:report data:data name:path.lastPathComponent entry:&entry error:&error]) {

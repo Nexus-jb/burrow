@@ -66,6 +66,7 @@ static NSUUID *uuid_value(NSDictionary *dictionary, NSString *key) {
 
 @interface BurrowCrashReport ()
 @property (nonatomic, readwrite) BOOL isCrash;
+@property (nonatomic, readwrite) BOOL isHang;
 @property (nonatomic, readwrite, copy) NSString *processName;
 @property (nonatomic, readwrite, copy, nullable) NSString *bundleIdentifier;
 @property (nonatomic, readwrite, copy, nullable) NSString *processPath;
@@ -121,6 +122,7 @@ static NSUUID *uuid_value(NSDictionary *dictionary, NSString *key) {
     BurrowCrashReport *report = [[BurrowCrashReport alloc] init];
     NSString *bug_type = string_value(header, @"bug_type");
     report.isCrash = [bug_type isEqualToString:@"309"];
+    BOOL stackshot = [bug_type isEqualToString:@"409"];
     report.processName = string_value(header, @"name") ?: string_value(header, @"app_name") ?: @"";
     report.bundleIdentifier = string_value(header, @"bundleID");
     report.incident = string_value(header, @"incident_id") ?: string_value(header, @"incident");
@@ -130,12 +132,16 @@ static NSUUID *uuid_value(NSDictionary *dictionary, NSString *key) {
     report.crashedThreadFrames = @[];
     report.lastExceptionFrames = @[];
     report.images = @[];
-    if (!report.isCrash) {
+    if (!report.isCrash && !stackshot) {
         return report;
     }
 
-    NSDictionary *body = typed([NSJSONSerialization JSONObjectWithData:body_data options:0 error:error],
+    NSDictionary *body = typed([NSJSONSerialization JSONObjectWithData:body_data options:0 error:stackshot ? NULL : error],
                                [NSDictionary class]);
+    if (!body && stackshot) {
+        // Not a hang Safe Mode can read; nothing else is wanted from it.
+        return report;
+    }
     if (!body) {
         if (error && !*error) {
             *error = report_error(@"the report body is not a JSON object");
@@ -167,8 +173,16 @@ static NSUUID *uuid_value(NSDictionary *dictionary, NSString *key) {
     NSDictionary *termination = typed(body[@"termination"], [NSDictionary class]);
     report.terminationNamespace = string_value(termination, @"namespace");
     report.terminationCode = number_value(termination, @"code");
-    NSArray *reasons = typed(termination[@"reasons"], [NSArray class]);
+    // Stackshots call the reasons details.
+    NSArray *reasons = typed(termination[@"reasons"], [NSArray class]) ?: typed(termination[@"details"], [NSArray class]);
     report.terminationReason = typed(reasons.firstObject, [NSString class]);
+    if (stackshot) {
+        report.isHang = [report.terminationNamespace isEqualToString:@"WATCHDOG"];
+        if (report.isHang) {
+            [report readHungThread:typed(body[@"stackshot"], [NSDictionary class])];
+        }
+        return report;
+    }
     // Newer reports describe an uncaught exception in exceptionReason;
     // older ones only in the application specific information.
     NSDictionary *reason = typed(body[@"exceptionReason"], [NSDictionary class]);
@@ -207,13 +221,42 @@ static NSUUID *uuid_value(NSDictionary *dictionary, NSString *key) {
         crashed = typed(threads.firstObject, [NSDictionary class]);
     }
     report.crashedThreadFrames = [report framesFrom:typed(crashed[@"frames"], [NSArray class])];
-    report.crashedThreadName = string_value(crashed, @"name");
-    static NSString *const loading = @"Burrow: loading ";
-    if ([report.crashedThreadName hasPrefix:loading] && report.crashedThreadName.length > loading.length) {
-        report.burrowLoadingTweak = [report.crashedThreadName substringFromIndex:loading.length];
-    }
+    [report readThreadName:string_value(crashed, @"name")];
     report.lastExceptionFrames = [report framesFrom:typed(body[@"lastExceptionBacktrace"], [NSArray class])];
     return report;
+}
+
+- (void)readThreadName:(NSString *)name {
+    self.crashedThreadName = name;
+    static NSString *const loading = @"Burrow: loading ";
+    if ([name hasPrefix:loading] && name.length > loading.length) {
+        self.burrowLoadingTweak = [name substringFromIndex:loading.length];
+    }
+}
+
+// A stackshot holds every process. The hung one has the report's process
+// name, and its main thread is the one that stopped responding. With two
+// processes of that name, which one hung is unknown, and nothing is read.
+- (void)readHungThread:(NSDictionary *)stackshot {
+    NSDictionary *processes = typed(stackshot[@"processByPid"], [NSDictionary class]);
+    NSDictionary *hung = nil;
+    NSUInteger found = 0;
+    for (id item in processes.allValues) {
+        NSDictionary *process = typed(item, [NSDictionary class]);
+        if (!self.processName.length || ![string_value(process, @"procname") isEqualToString:self.processName]) {
+            continue;
+        }
+        found++;
+        for (id thread_item in [typed(process[@"threadById"], [NSDictionary class]) allValues]) {
+            NSDictionary *thread = typed(thread_item, [NSDictionary class]);
+            if ([string_value(thread, @"dispatch_queue_label") isEqualToString:@"com.apple.main-thread"]) {
+                hung = thread;
+            }
+        }
+    }
+    if (found == 1 && hung) {
+        [self readThreadName:string_value(hung, @"name")];
+    }
 }
 
 - (NSArray<BurrowCrashFrame *> *)framesFrom:(NSArray *)list {
@@ -236,12 +279,16 @@ static NSUUID *uuid_value(NSDictionary *dictionary, NSString *key) {
     return frames;
 }
 
-// CoreFoundation records "*** Terminating app due to uncaught exception
-// 'Name', reason: 'Reason'" in the application specific information.
 - (BOOL)isWatchdogKill {
-    return self.terminationCode.unsignedLongLongValue == 0x8badf00dULL;
+    return self.isHang || self.terminationCode.unsignedLongLongValue == 0x8badf00dULL;
 }
 
+- (BOOL)hungWhileLoading {
+    return self.isWatchdogKill && self.burrowLoadingTweak.length > 0;
+}
+
+// CoreFoundation records "*** Terminating app due to uncaught exception
+// 'Name', reason: 'Reason'" in the application specific information.
 - (void)readUncaughtException:(NSDictionary *)information {
     for (id lines in information.allValues) {
         for (id line in typed(lines, [NSArray class])) {

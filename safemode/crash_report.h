@@ -30,6 +30,12 @@ NS_ASSUME_NONNULL_BEGIN
 // True for crash reports (bug type 309). Other .ips files, such as hang
 // and memory reports, are not crashes.
 @property (nonatomic, readonly) BOOL isCrash;
+// True for the stackshot the system writes when a watchdog kills a process
+// for not responding (bug type 409, termination namespace WATCHDOG), as it
+// does for SpringBoard: a hang, not a crash. A stackshot holds every
+// process; of the hung one, only its main thread's name is read, into
+// crashedThreadName and burrowLoadingTweak.
+@property (nonatomic, readonly) BOOL isHang;
 @property (nonatomic, readonly, copy) NSString *processName;
 @property (nonatomic, readonly, copy, nullable) NSString *bundleIdentifier;
 @property (nonatomic, readonly, copy, nullable) NSString *processPath;
@@ -50,6 +56,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly, nullable) NSNumber *terminationCode;
 @property (nonatomic, readonly, copy, nullable) NSString *terminationReason;
 // The watchdog killed the process for not responding: a hang, not a crash.
+// True for crash reports with code 0x8badf00d and for hang stackshots.
 @property (nonatomic, readonly) BOOL isWatchdogKill;
 // The uncaught exception's name and reason, when the crash was one.
 @property (nonatomic, readonly, copy, nullable) NSString *uncaughtExceptionName;
@@ -64,6 +71,9 @@ NS_ASSUME_NONNULL_BEGIN
 // The tweak Burrow's loader was opening on the crashed thread, which it
 // names "Burrow: loading <tweak>" meanwhile; nil otherwise.
 @property (nonatomic, readonly, copy, nullable) NSString *burrowLoadingTweak;
+// The watchdog killed the process while Burrow's loader was opening
+// burrowLoadingTweak on the thread that stopped responding.
+@property (nonatomic, readonly) BOOL hungWhileLoading;
 
 @end
 

@@ -220,6 +220,13 @@ further down a backtrace is not suspected. The user sees the event in
 `burrowctl events` and in Codling, and can turn the tweaks back on there or
 with `burrowctl enable`.
 
+Do not wait in your constructor: no network request, no waiting on a
+semaphore or a lock for another thread. A constructor that blocks keeps
+the process from starting, and the watchdog kills it, SpringBoard after 60
+seconds. Because the loader's thread name says which tweak was loading,
+Safe Mode turns off your package in that process at the first such hang,
+without waiting for three. Start slow work on another queue and return.
+
 The crash log keeps every crash of a process that had tweaks loaded, with
 the suspected tweak and the package it came from. `burrowctl crashes` shows
 it. [safe-mode.md](safe-mode.md) explains how the suspect is found and

@@ -328,7 +328,7 @@ static int why(BurrowServicePaths *paths, NSString *what) {
     }
     NSError *error = nil;
     BurrowCrashReport *report = [BurrowCrashReport reportWithContentsOfFile:path error:&error];
-    if (!report.isCrash) {
+    if (!report.isCrash && !report.hungWhileLoading) {
         print([NSString stringWithFormat:@"%@ is not a crash report%@", path.lastPathComponent,
                                          error ? [@": " stringByAppendingString:error.localizedDescription] : @"."]);
         return 1;
@@ -337,8 +337,12 @@ static int why(BurrowServicePaths *paths, NSString *what) {
     print([NSString stringWithFormat:@"Process:   %@%@", report.processName,
                                      report.bundleIdentifier ? [NSString stringWithFormat:@" (%@)", report.bundleIdentifier] : @""]);
     print([NSString stringWithFormat:@"Date:      %@", format_date(report.date)]);
-    print([NSString stringWithFormat:@"Exception: %@ (%@)%@", report.exceptionType ?: @"?", report.signalName ?: @"?",
-                                     report.exceptionSubtype ? [@", " stringByAppendingString:report.exceptionSubtype] : @""]);
+    if (report.isCrash) {
+        print([NSString stringWithFormat:@"Exception: %@ (%@)%@", report.exceptionType ?: @"?", report.signalName ?: @"?",
+                                         report.exceptionSubtype ? [@", " stringByAppendingString:report.exceptionSubtype] : @""]);
+    } else {
+        print(@"Hang:      the system wrote a stackshot, not a crash report");
+    }
     if (report.terminationNamespace || report.terminationCode) {
         print([NSString stringWithFormat:@"Ended by: %@ 0x%llx%@%@", report.terminationNamespace ?: @"?",
                                          report.terminationCode.unsignedLongLongValue,
