@@ -485,8 +485,9 @@ static void test_hangs(NSString *fixtures, NSString *scratch) {
               error:NULL];
     NSString *settings = [directory stringByAppendingPathComponent:@"loader.plist"];
     write_plist(@{ @"DisabledTweaks" : @[] }, settings);
-    BurrowCrashAnalyzer *analyzer = [[BurrowCrashAnalyzer alloc] initWithTweakDirectories:@[ @"/var/jb/usr/lib/TweakInject" ]
-                                                                           jailbreakRoots:@[ @"/var/jb", RealRoot ]];
+    BurrowCrashAnalyzer *analyzer = [[BurrowCrashAnalyzer alloc]
+        initWithTweakDirectories:@[ @"/var/jb/usr/lib/TweakInject", [RealRoot stringByAppendingString:@"/usr/lib/TweakInject"] ]
+                  jailbreakRoots:@[ @"/var/jb", RealRoot ]];
     BurrowPackageIndex *packages = [[BurrowPackageIndex alloc] initWithDpkgDirectory:dpkg];
     BurrowSafeMode *safe_mode =
         [[BurrowSafeMode alloc] initWithAnalyzer:analyzer
