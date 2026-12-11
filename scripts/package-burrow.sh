@@ -109,8 +109,9 @@ Homepage: https://github.com/Nexus-jb/burrow
 Description: Tweak injection platform
  Burrow keeps a crash log of every crash with tweaks loaded and names the
  tweak each one points to, as a suspect. Its experimental Safe Mode turns
- off a tweak's package only in an app that keeps crashing the same way, and
- nowhere else. The jailbreak's own tweak loader keeps loading tweaks
+ off a tweak's package only in an app that keeps crashing the same way, or
+ that stops responding while the tweak loads, and nowhere else. The
+ jailbreak's own tweak loader keeps loading tweaks
  until "burrowctl loader burrow" switches to Burrow's, and
  "burrowctl loader ellekit" switches back. Run burrowctl status.
 CONTROL

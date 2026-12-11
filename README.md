@@ -30,6 +30,8 @@ works on real devices.
   suspect only. When the same crash keeps coming back in a process, Burrow
   turns off that tweak's package in that process only, and tells you which
   and why; a crash loop with no clear suspect turns off every tweak there.
+  A process that stops responding while a tweak loads has that tweak's
+  package turned off at once, before the jailbreak turns off every tweak.
 - **Crash attribution.** Burrow records which tweak was involved in a crash, so
   that [Codling](https://github.com/Nexus-jb/codling) can send the report to the
   tweak's developer, only with your consent.
