@@ -63,9 +63,11 @@ jobs:
 
   ios-package:
     name: iOS device test package
-    # Builds the tests for running on a jailbroken iPhone. The Intel image
-    # has the same iOS SDK and has had free runners more often.
-    runs-on: macos-15-intel
+    # Builds the tests for running on a jailbroken iPhone. Not on the Intel
+    # image: Homebrew no longer has bottles for Intel Macs, so there brew
+    # builds ldid, dpkg and their dependencies from source, which can take
+    # longer than 20 minutes. macos-15 has the same Xcode and iOS SDK.
+    runs-on: macos-15
     timeout-minutes: 30
     outputs:
       version: ${{ steps.version.outputs.version }}
