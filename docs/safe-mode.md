@@ -124,9 +124,12 @@ processes of that name.
 On an iPhone 14 Pro Max with iOS 16.3.1 and Dopamine, the beta of a tweak
 waited for the network in its constructor. Two stackshots a minute apart
 named SpringBoard's main thread `Burrow: loading <the tweak>`, and then
-Dopamine turned every tweak off. SpringBoard starts again before burrowd
-reads the first report, so one more hang can still come before the tweak
-is off; two stay under Dopamine's 180 seconds.
+Dopamine turned every tweak off. With this rule, the same beta installed
+again hung SpringBoard twice: SpringBoard starts again before burrowd reads
+the first report, so a second hang comes before the tweak is off. Safe Mode
+turned the tweak off from the first report, the next start loaded the other
+28 tweaks, and tweak injection stayed on: two hangs stay under Dopamine's
+180 seconds.
 
 A message in a library's `__DATA,__crash_info` section would not do: the
 crash reporter of macOS 14 and later leaves out the messages of libraries
@@ -401,6 +404,7 @@ Device results:
 | iPhone 14 Pro Max | A16 | 16.3.1 | Dopamine, rootless, Burrow's loader and engine | 0.0.0~dev.165, burrow-tests 0.0.0~dev.169 | Repeated crashes only. `sudo burrow-tests probe`: three crashes, each only suspected until the third turned off the probe's package, `BurrowCrashProbe` and `BurrowSpringBoardProbe`, in `burrow-crash-probe` only. `sudo burrow-tests springboard`, three times: after the first two SpringBoard crashes nothing was turned off; the third turned the package off in `com.apple.springboard`, and the other tweaks kept loading. Codling listed the package as one row and turned both tweaks back on together |
 | iPhone XS Max | A12 | 18.1.1 | RootHide Dopamine, Burrow's loader | 0.0.0~dev.169 | `sudo burrow-tests probe`: three crashes, each suspected, with the package read from RootHide's dpkg database; the third turned off both tweaks of the package in `burrow-crash-probe`, found through the hidden root |
 | iPhone 14 Pro Max | A16 | 16.3.1 | Dopamine, rootless, Burrow's loader and engine | 0.1.0~rc.5, then 0.0.0~dev.180 | Lynx 2 2.5.4, App Switcher > Use custom scaling (a known bug of the tweak). With rc.5, Settings crashed 4 times within a minute and Safe Mode did nothing: the reports listed no tweak. With dev.180, the Settings crashes listed CCSupport, CarBridge, Lynx, PreferenceLoader, SimpleActivationActions and UltraThemes by their filters, and at the third Safe Mode turned every tweak off in `com.apple.Preferences`. SpringBoard then crashed 3 times within two minutes (an uncaught exception, no tweak on the stacks), and Safe Mode turned every tweak off in `com.apple.springboard`; the phone kept working without tweaks there. After Lynx was removed, Turn Every Tweak Back On and a SpringBoard restart loaded every tweak again |
+| iPhone 14 Pro Max | A16 | 16.3.1 | Dopamine, rootless, Burrow's loader and engine | 0.0.0~dev.187 | A tweak beta that waits for the network in its constructor, installed again on purpose. SpringBoard hung twice, a minute apart, and the watchdog wrote a stackshot each time. Safe Mode turned the tweak off in `com.apple.springboard` from the first: "the process was killed by the watchdog for not responding while <the tweak> was being loaded". The next start loaded the other 28 tweaks, and tweak injection stayed on in Dopamine. The two stackshots the same beta caused 3 hours before, read for the first time, were logged but not counted |
 
 `burrow-tests probe` checks burrowd itself on a device with the Burrow
 package installed. The test package puts the tweak `BurrowCrashProbe` in the
