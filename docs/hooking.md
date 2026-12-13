@@ -100,15 +100,31 @@ inside a trampoline at any time.
 
 ## Writing code on iOS
 
-On iOS a page cannot be writable and executable at once. To patch a function,
-Burrow makes its page writable with `VM_PROT_COPY` (the process gets a
-private copy of the page), writes the patch, and restores the protection.
-The jailbreak is what allows the modified page to run.
+On iOS a page cannot be writable and executable at once.
 
-While the page is writable it is not executable. Only Burrow's own code runs
-in that window, and the protection changes use the Mach trap directly,
-without calling into `libsystem_kernel`, so a function that shares a page
-with `mach_vm_protect` can still be hooked.
+**Through the jailbreak.** From iOS 26 the kernel no longer makes a code page
+executable again once the process has written to it. Dopamine 3 changes such
+pages through its `hookd` daemon, and offers that to hooking libraries in
+every process as `jb_get_memory_hooks`, found with `dlsym` (version 1). When
+the jailbreak offers it, Burrow writes every patch through it, one word at a
+time from the last word to the first, and makes its trampolines executable
+with the table's `protect`. If a word cannot be written, the words already
+written are put back. Bytes written with `MSHookMemory` or `LHPatchMemory`
+go through it as whole words, with the neighboring bytes as they were.
+
+**By itself.** Otherwise Burrow makes the function's page writable with
+`VM_PROT_COPY` (the process gets a private copy of the page), writes the
+patch, and restores the protection. The jailbreak is what allows the modified
+page to run. While the page is writable it is not executable. Only Burrow's
+own code runs in that window, and the protection changes use the Mach trap
+directly, without calling into `libsystem_kernel`, so a function that shares
+a page with `mach_vm_protect` can still be hooked.
+
+Before it first changes a page this way in a process, Burrow tries it on a
+page of its own that holds no code anything runs. If the system will not make
+that page executable again, as on iOS 26 without the jailbreak's way, every
+hook fails with `BURROW_ERR_PROTECTION` and leaves its target as it was,
+instead of leaving a page of code that cannot run.
 
 ## Objective-C methods
 
