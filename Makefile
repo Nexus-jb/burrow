@@ -51,6 +51,7 @@ ifeq ($(shell uname -s),Darwin)
 LIBRARY := $(DARWIN_LIBRARY) $(COMPAT)
 LDLIBS += -lobjc
 OBJC_TESTS := $(BUILD)/objc-tests
+MEMORY_TESTS := $(BUILD)/memory-tests
 LOADER_TESTS := test-loader test-safemode
 DL :=
 else
@@ -58,13 +59,14 @@ LIBRARY := $(PORTABLE) src/hook.c src/memory_linux.c
 LDLIBS += -pthread
 DL := -ldl
 OBJC_TESTS :=
+MEMORY_TESTS :=
 LOADER_TESTS :=
 endif
 
 IOS_CC ?= xcrun --sdk iphoneos clang
 IOS_ARCHS := arm64 arm64e
 IOS_BUILD := $(BUILD)/ios
-IOS_PROGRAMS := hook-tests relocation-tests objc-tests substrate-tests \
+IOS_PROGRAMS := hook-tests memory-tests relocation-tests objc-tests substrate-tests \
 	frameworks/CydiaSubstrate.framework/CydiaSubstrate loader/loader-tests BurrowLoader.dylib
 LDID ?= ldid
 GNUMAKE ?= gmake
@@ -93,6 +95,10 @@ $(BUILD)/relocation-tests: tests/relocation_tests.c $(PORTABLE) $(HEADERS) | $(B
 
 $(BUILD)/hook-tests: tests/hook_tests.c tests/targets.S $(LIBRARY) $(HEADERS) | $(BUILD)/lib
 	$(CC) $(COMMON) -DBURROW_TESTING $(CFLAGS) tests/hook_tests.c tests/targets.S $(LIBRARY) -o $@ $(LDFLAGS) $(LDLIBS)
+
+# How code is written on Darwin: through the jailbreak, or by Burrow itself.
+$(BUILD)/memory-tests: tests/memory_tests.c tests/targets.S $(LIBRARY) $(HEADERS) | $(BUILD)/lib
+	$(CC) $(COMMON) -DBURROW_TESTING $(CFLAGS) tests/memory_tests.c tests/targets.S $(LIBRARY) -o $@ $(LDFLAGS) $(LDLIBS)
 
 test-relocation: $(BUILD)/relocation-tests
 	$(RUN) $(BUILD)/relocation-tests
@@ -125,14 +131,19 @@ test-safemode: $(BUILD)/loader/loader-tests
 test-preinst:
 	sh tests/preinst_tests.sh
 
-test: test-relocation test-jbroot test-preinst $(BUILD)/hook-tests $(OBJC_TESTS) $(LOADER_TESTS)
+test: test-relocation test-jbroot test-preinst $(BUILD)/hook-tests $(OBJC_TESTS) $(MEMORY_TESTS) $(LOADER_TESTS)
 	@for mode in $(MODES); do $(RUN) $(BUILD)/hook-tests $$mode || exit 1; done
-	@for program in $(OBJC_TESTS); do $(RUN) $$program || exit 1; done
+	@for program in $(OBJC_TESTS) $(MEMORY_TESTS); do $(RUN) $$program || exit 1; done
 
 # One set of test programs per architecture: build/ios/arm64, build/ios/arm64e.
 $(IOS_BUILD)/%/hook-tests: tests/hook_tests.c tests/targets.S $(DARWIN_LIBRARY) $(HEADERS) tests/ios.entitlements
 	mkdir -p $(@D)
 	$(IOS_CC) -arch $* -mios-version-min=15.0 $(COMMON) -DBURROW_TESTING $(CFLAGS) tests/hook_tests.c tests/targets.S $(DARWIN_LIBRARY) -o $@ -lobjc
+	$(LDID) -Stests/ios.entitlements $@
+
+$(IOS_BUILD)/%/memory-tests: tests/memory_tests.c tests/targets.S $(DARWIN_LIBRARY) $(HEADERS) tests/ios.entitlements
+	mkdir -p $(@D)
+	$(IOS_CC) -arch $* -mios-version-min=15.0 $(COMMON) -DBURROW_TESTING $(CFLAGS) tests/memory_tests.c tests/targets.S $(DARWIN_LIBRARY) -o $@ -lobjc
 	$(LDID) -Stests/ios.entitlements $@
 
 $(IOS_BUILD)/%/objc-tests: tests/objc_tests.c $(DARWIN_LIBRARY) $(HEADERS) tests/ios.entitlements

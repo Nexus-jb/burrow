@@ -53,7 +53,7 @@ if ! printf '%s\n' "$version" | grep -Eq '^[0-9]+(\.[0-9]+){1,3}([~+][0-9A-Za-z.
     exit 1
 fi
 architectures="arm64 arm64e"
-programs="hook-tests relocation-tests objc-tests substrate-tests frameworks/CydiaSubstrate.framework/CydiaSubstrate loader/loader-tests"
+programs="hook-tests memory-tests relocation-tests objc-tests substrate-tests frameworks/CydiaSubstrate.framework/CydiaSubstrate loader/loader-tests"
 for arch in $architectures; do
     for program in $programs; do
         if [ ! -f "$build/$arch/$program" ]; then
@@ -230,6 +230,7 @@ for arch in arm64 arm64e; do
     for mode in direct island adrp abs adrp-far abs-far; do
         run "$dir/hook-tests" "$mode"
     done
+    run "$dir/memory-tests"
     run "$dir/objc-tests"
     # The sample tweak's CydiaSubstrate.framework resolves to Burrow.
     export DYLD_FRAMEWORK_PATH="$on_disk/frameworks"
