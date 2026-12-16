@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The scenario packages (see docs/scenarios.md): one per line, its identifier,
+# then its tweaks, and lib:<name> for a library it installs in the directory
+# above the tweak directory. Each tweak is built from tweak.c with the TWEAK
+# named after it, and its filter matches every scenario program.
+com.nexusjb.scenario.bystander ScenarioBystander
+com.nexusjb.scenario.idle ScenarioIdle
+com.nexusjb.scenario.owncrash ScenarioOwnCrash
+com.nexusjb.scenario.throws ScenarioThrows
+com.nexusjb.scenario.loadcrash ScenarioLoadCrash
+com.nexusjb.scenario.suite ScenarioSuite ScenarioSuiteHelper
+com.nexusjb.scenario.kit ScenarioKit lib:libScenarioKit.dylib
+com.nexusjb.scenario.hookfirst ScenarioHookFirst
+com.nexusjb.scenario.hooksecond ScenarioHookSecond
+com.nexusjb.scenario.latecrash ScenarioLateCrash
+com.nexusjb.scenario.caller ScenarioCaller
+com.nexusjb.scenario.formatter ScenarioFormatter
+com.nexusjb.scenario.tagger ScenarioTagger
+com.nexusjb.scenario.tagreader ScenarioTagReader
+com.nexusjb.scenario.flaky ScenarioFlaky
