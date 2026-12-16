@@ -23,7 +23,12 @@ jobs:
       - name: Fetch the issues, their comments and attachments
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 -I study/fetch.py study/issues.txt work > fetch.log 2>&1; tail -n 5 fetch.log; mv fetch.log work/
+        run: |
+          python3 -I study/fetch.py study/issues.txt work > fetch.log 2>&1 || echo "The fetch stopped: $?"
+          grep -c "^[^ ]" fetch.log || true
+          grep "failed:" fetch.log | tail -n 20 || true
+          tail -n 5 fetch.log
+          mkdir -p work && mv fetch.log work/
       - name: Find the crash reports
         run: python3 -I study/extract.py work
       - name: Build the analyzer

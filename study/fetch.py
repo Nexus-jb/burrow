@@ -94,47 +94,53 @@ def main():
     with open(links) as handle:
         issues = [ISSUE.search(line) for line in handle if not line.startswith("#")]
     for match in filter(None, issues):
-        owner, repo, number = match.groups()
-        wait_for_rate_limit()
-        directory = os.path.join(work, f"{owner}_{repo}_{number}")
-        print(f"{owner}/{repo}#{number}", flush=True)
-        issue = gh(f"repos/{owner}/{repo}/issues/{number}")
-        if not issue:
-            continue
-        os.makedirs(os.path.join(directory, "texts"), exist_ok=True)
-        os.makedirs(os.path.join(directory, "files"), exist_ok=True)
-        meta = {key: issue.get(key) for key in ("html_url", "title", "state", "state_reason", "created_at", "closed_at")}
-        meta["author"] = (issue.get("user") or {}).get("login")
-        meta["labels"] = [label.get("name") for label in issue.get("labels") or []]
-        texts = [("000-body", meta["author"], issue.get("body") or "")]
-        for index, comment in enumerate(gh(f"repos/{owner}/{repo}/issues/{number}/comments", paginate=True), 1):
-            login = (comment.get("user") or {}).get("login") or "unknown"
-            texts.append((f"{index:03d}-{safe(login)}", login, comment.get("body") or ""))
-        for name, login, text in texts:
-            with open(os.path.join(directory, "texts", f"{name}.md"), "w") as handle:
-                handle.write(f"<!-- by {login} -->\n{text}")
-        timeline = gh(f"repos/{owner}/{repo}/issues/{number}/timeline", paginate=True)
-        meta["timeline"] = [
-            {
-                "event": event.get("event"),
-                "actor": (event.get("actor") or {}).get("login"),
-                "commit_id": event.get("commit_id"),
-                "source": ((event.get("source") or {}).get("issue") or {}).get("html_url"),
-            }
-            for event in timeline
-            if event.get("event") in ("closed", "referenced", "cross-referenced", "reopened")
-        ]
-        with open(os.path.join(directory, "issue.json"), "w") as handle:
-            json.dump(meta, handle, indent=1)
-        seen = set()
-        for _, _, text in texts:
-            for url in ATTACHMENT.findall(text):
-                if url in seen:
-                    continue
-                seen.add(url)
-                for name, data in download(url):
-                    with open(os.path.join(directory, "files", safe(name)), "wb") as handle:
-                        handle.write(data)
+        try:
+            fetch(work, *match.groups())
+        except Exception as error:  # One broken issue must not stop the rest.
+            print(f"  failed: {type(error).__name__}: {error}", flush=True)
+
+
+def fetch(work, owner, repo, number):
+    wait_for_rate_limit()
+    directory = os.path.join(work, f"{owner}_{repo}_{number}")
+    print(f"{owner}/{repo}#{number}", flush=True)
+    issue = gh(f"repos/{owner}/{repo}/issues/{number}")
+    if not issue:
+        return
+    os.makedirs(os.path.join(directory, "texts"), exist_ok=True)
+    os.makedirs(os.path.join(directory, "files"), exist_ok=True)
+    meta = {key: issue.get(key) for key in ("html_url", "title", "state", "state_reason", "created_at", "closed_at")}
+    meta["author"] = (issue.get("user") or {}).get("login")
+    meta["labels"] = [label.get("name") for label in issue.get("labels") or []]
+    texts = [("000-body", meta["author"], issue.get("body") or "")]
+    for index, comment in enumerate(gh(f"repos/{owner}/{repo}/issues/{number}/comments", paginate=True), 1):
+        login = (comment.get("user") or {}).get("login") or "unknown"
+        texts.append((f"{index:03d}-{safe(login)}", login, comment.get("body") or ""))
+    for name, login, text in texts:
+        with open(os.path.join(directory, "texts", f"{name}.md"), "w") as handle:
+            handle.write(f"<!-- by {login} -->\n{text}")
+    timeline = gh(f"repos/{owner}/{repo}/issues/{number}/timeline", paginate=True)
+    meta["timeline"] = [
+        {
+            "event": event.get("event"),
+            "actor": (event.get("actor") or {}).get("login"),
+            "commit_id": event.get("commit_id"),
+            "source": ((event.get("source") or {}).get("issue") or {}).get("html_url"),
+        }
+        for event in timeline
+        if event.get("event") in ("closed", "referenced", "cross-referenced", "reopened")
+    ]
+    with open(os.path.join(directory, "issue.json"), "w") as handle:
+        json.dump(meta, handle, indent=1)
+    seen = set()
+    for _, _, text in texts:
+        for url in ATTACHMENT.findall(text):
+            if url in seen:
+                continue
+            seen.add(url)
+            for name, data in download(url):
+                with open(os.path.join(directory, "files", safe(name)), "wb") as handle:
+                    handle.write(data)
 
 
 if __name__ == "__main__":
