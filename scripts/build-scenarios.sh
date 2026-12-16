@@ -121,3 +121,5 @@ if [ "$platform" = ios ]; then
         tests/scenarios/runner.m $service -o "$out/burrow-scenarios-roothide" -framework Foundation
     sign "$out/burrow-scenarios-roothide" daemon/burrowd.entitlements
 fi
+# Debug symbols clang leaves beside each binary it links.
+find "$out" -name '*.dSYM' -prune -exec rm -rf {} +
