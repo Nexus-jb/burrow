@@ -51,9 +51,10 @@ iOS 15 and later. Rootful jailbreaks are not planned for 1.0.
 [docs/loader.md](docs/loader.md#roothide) explains what differs on RootHide.
 
 The release candidates run on these devices, and `burrow-tests` passes on
-each. On both iPhones they are also tested through a userspace reboot with
-Burrow's loader and hooking engine, and with a tweak that crashes SpringBoard
-on purpose (`sudo burrow-tests springboard`):
+each. On the iPhone XS Max and the iPhone 14 Pro Max they are also tested
+through a userspace reboot with Burrow's loader and hooking engine, and with
+a tweak that crashes SpringBoard on purpose (`sudo burrow-tests
+springboard`):
 
 | Device                | Chip | iOS           | Jailbreak             |
 | --------------------- | ---- | ------------- | --------------------- |
@@ -64,10 +65,10 @@ on purpose (`sudo burrow-tests springboard`):
 
 From iOS 26 the kernel no longer makes a code page executable again once
 the process has written to it, so Burrow writes code through Dopamine 3's
-`hookd` ([docs/hooking.md](docs/hooking.md)). On the
-iPhone 11 Pro Max, `burrow-tests` passes, SpringBoard runs with Burrow's
-loader and hooking engine, and Safe Mode turned off the SpringBoard test
-tweak after its third crash.
+`hookd` ([docs/hooking.md](docs/hooking.md)). On the iPhone 11 Pro Max,
+`burrow-tests` passes, SpringBoard runs with Burrow's loader and hooking
+engine, and Safe Mode turned off the SpringBoard test tweak after its third
+crash.
 
 Devices with an Apple A12 chip or newer: iPhone XS, iPhone XR and later,
 and the iPads with an A12 chip or newer.
