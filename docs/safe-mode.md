@@ -27,6 +27,10 @@ All of it runs outside the crashing process, so nothing is added to the
 processes tweaks are loaded into, and the crash reporters of apps keep
 working.
 
+[accuracy.md](accuracy.md) measures how often the suspect is the tweak at
+fault, on public crash reports, on scenarios with known causes
+([scenarios.md](scenarios.md)) and on real devices.
+
 ## Where the information comes from
 
 iOS and macOS write a crash report for every crash: an `.ips` file with a

@@ -32,6 +32,8 @@ works on real devices.
   and why; a crash loop with no clear suspect turns off every tweak there.
   A process that stops responding while a tweak loads has that tweak's
   package turned off at once, before the jailbreak turns off every tweak.
+  [docs/accuracy.md](docs/accuracy.md) measures how often the suspect is the
+  tweak at fault.
 - **Crash attribution.** Burrow records which tweak was involved in a crash, so
   that [Codling](https://github.com/Nexus-jb/codling) can send the report to the
   tweak's developer, only with your consent.
@@ -104,7 +106,8 @@ release candidates are on the
 - `com.nexusjb.burrow-tests`, the tests. Run `burrow-tests` to run them all,
   `sudo burrow-tests probe` to check the daemon, or
   `sudo burrow-tests springboard` to watch Safe Mode turn off a tweak that
-  crashes SpringBoard.
+  crashes SpringBoard, or `sudo burrow-tests scenarios` to run the
+  [scenario benchmark](docs/scenarios.md).
 
 To build them on a Mac with Xcode, ldid and dpkg:
 
