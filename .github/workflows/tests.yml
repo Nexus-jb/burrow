@@ -161,7 +161,11 @@ jobs:
           otool -L build/ios/BurrowSampleTweak.dylib
           otool -l build/ios/BurrowSampleTweak.dylib | grep -A2 LC_RPATH
           nm -gU build/ios/arm64e/frameworks/CydiaSubstrate.framework/CydiaSubstrate
-          lipo -info build/ios-universal/*
+          find build/ios-universal -maxdepth 1 -type f -exec lipo -info {} +
+          # The scenario benchmark: universal programs and tweaks, and one
+          # package per scenario tweak inside the test package.
+          lipo -info build/ios-universal/scenarios/burrow-scenarios build/ios-universal/scenarios/ScenarioInject/*.dylib
+          dpkg-deb --contents build/packages/com.nexusjb.burrow-tests_*_iphoneos-arm64.deb | grep -c 'scenarios/packages/com.nexusjb.scenario'
       - uses: actions/upload-artifact@v4
         with:
           name: burrow-${{ github.run_number }}
