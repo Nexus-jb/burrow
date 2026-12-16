@@ -6,6 +6,8 @@
 # make test-jbroot     run the tests for finding the jailbreak root (any host)
 # make test-loader     run the loader tests (macOS)
 # make test-safemode   run the Safe Mode tests (macOS; they crash a test program)
+# make test-scenarios  run the scenario benchmark with Safe Mode in the test
+#                      runner (macOS; see docs/scenarios.md)
 #
 # Cross-testing from another Linux machine:
 #   make test CC=aarch64-linux-gnu-gcc RUN="qemu-aarch64 -L /usr/aarch64-linux-gnu"
@@ -46,13 +48,15 @@ SERVICE := safemode/crash_report.m safemode/crash_analysis.m safemode/safe_mode.
 	safemode/crash_json.m safemode/packages.m safemode/service.m safemode/tweak_filters.m \
 	daemon/state.m daemon/switch.m daemon/inspect.m src/jbroot.c
 SERVICE_HEADERS := $(wildcard safemode/*.h daemon/*.h)
+SCENARIO_SOURCES := $(wildcard tests/scenarios/*) scripts/build-scenarios.sh $(SERVICE) $(SERVICE_HEADERS) \
+	daemon/burrowd.entitlements tests/ios.entitlements
 
 ifeq ($(shell uname -s),Darwin)
 LIBRARY := $(DARWIN_LIBRARY) $(COMPAT)
 LDLIBS += -lobjc
 OBJC_TESTS := $(BUILD)/objc-tests
 MEMORY_TESTS := $(BUILD)/memory-tests
-LOADER_TESTS := test-loader test-safemode
+LOADER_TESTS := test-loader test-safemode test-scenarios
 DL :=
 else
 LIBRARY := $(PORTABLE) src/hook.c src/memory_linux.c
@@ -74,7 +78,7 @@ PACKAGE_VERSION ?= 0.0.0~dev
 HEADERS := $(wildcard include/burrow/*.h src/*.h)
 MODES := direct island adrp abs adrp-far abs-far
 
-.PHONY: all test test-relocation test-jbroot test-preinst test-loader test-safemode ios-tests ios-tests-package burrow-package clean
+.PHONY: all test test-relocation test-jbroot test-preinst test-loader test-safemode test-scenarios ios-tests ios-tests-package burrow-package clean
 
 all: $(BUILD)/libburrow.a
 
@@ -126,6 +130,15 @@ test-loader: $(BUILD)/loader/loader-tests
 
 test-safemode: $(BUILD)/loader/loader-tests
 	$(RUN) $(BUILD)/loader/safemode-tests $(BUILD)/loader
+
+# The scenario benchmark: the test loader loads the scenario tweaks, and
+# Safe Mode runs in the runner.
+$(BUILD)/scenarios/burrow-scenarios: $(SCENARIO_SOURCES)
+	scripts/build-scenarios.sh $(BUILD)/scenarios macos $(CC)
+
+test-scenarios: $(BUILD)/loader/loader-tests $(BUILD)/scenarios/burrow-scenarios
+	$(RUN) $(BUILD)/scenarios/burrow-scenarios --test $(BUILD)/scenarios/programs \
+		$(BUILD)/loader/BurrowLoaderTesting.dylib $(BUILD)/scenarios/ScenarioInject $(BUILD)/scenarios/scratch
 
 # The package's check for an A12 chip or newer.
 test-preinst:
@@ -220,6 +233,10 @@ $(IOS_BUILD)/%/BurrowSpringBoardProbe.dylib: tests/safemode/springboard/probe_tw
 		-install_name @rpath/BurrowSpringBoardProbe.dylib tests/safemode/springboard/probe_tweak.c -o $@
 	$(LDID) -S $@
 
+# The scenario benchmark for the device (see docs/scenarios.md).
+$(IOS_BUILD)/%/scenarios/burrow-scenarios: $(SCENARIO_SOURCES)
+	LDID="$(LDID)" scripts/build-scenarios.sh $(IOS_BUILD)/$*/scenarios ios $(IOS_CC) -arch $* -mios-version-min=15.0
+
 # The same three for RootHide: they find the hidden root from where they are
 # installed (src/jbroot.h).
 IOS_ROOTHIDE := $(BUILD)/ios-roothide
@@ -257,6 +274,19 @@ $(IOS_UNIVERSAL)/CydiaSubstrate: $(foreach arch,$(IOS_ARCHS),$(IOS_BUILD)/$(arch
 	mkdir -p $(@D)
 	lipo -create $^ -output $@
 
+# Every binary of the scenario benchmark, for arm64 and arm64e; the
+# packages list is copied.
+$(IOS_UNIVERSAL)/scenarios/burrow-scenarios: $(foreach arch,$(IOS_ARCHS),$(IOS_BUILD)/$(arch)/scenarios/burrow-scenarios)
+	rm -rf $(@D)
+	cd $(IOS_BUILD)/arm64/scenarios && find . -type f | while read -r file; do \
+		mkdir -p "$(CURDIR)/$(@D)/$$(dirname "$$file")" || exit 1; \
+		case "$$file" in \
+		*.plist | *.txt) cp "$$file" "$(CURDIR)/$(@D)/$$file" ;; \
+		*) lipo -create "$$file" "$(CURDIR)/$(IOS_BUILD)/arm64e/scenarios/$$file" \
+			-output "$(CURDIR)/$(@D)/$$file" ;; \
+		esac || exit 1; \
+	done
+
 $(IOS_UNIVERSAL_ROOTHIDE)/%: $(IOS_ROOTHIDE)/arm64/% $(IOS_ROOTHIDE)/arm64e/%
 	mkdir -p $(@D)
 	lipo -create $^ -output $@
@@ -280,7 +310,7 @@ $(IOS_BUILD)/BurrowSampleTweak.dylib: tests/tweak/Tweak.x tests/tweak/Makefile
 	cp tests/tweak/.theos/obj/BurrowSampleTweak.dylib $@
 
 ios-tests: $(foreach arch,$(IOS_ARCHS),$(addprefix $(IOS_BUILD)/$(arch)/,$(IOS_PROGRAMS))) \
-	$(IOS_BUILD)/BurrowSampleTweak.dylib $(addprefix $(IOS_UNIVERSAL)/,$(PROBE))
+	$(IOS_BUILD)/BurrowSampleTweak.dylib $(addprefix $(IOS_UNIVERSAL)/,$(PROBE)) $(IOS_UNIVERSAL)/scenarios/burrow-scenarios
 
 # The same test programs in both packages: rootless and RootHide.
 ios-tests-package: ios-tests

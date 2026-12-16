@@ -93,6 +93,25 @@ install -m 0755 "$universal/BurrowSpringBoardProbe.dylib" "$stage$jb/usr/lib/Twe
 install -m 0644 tests/safemode/springboard/BurrowSpringBoardProbe.plist \
     "$stage$jb/usr/lib/TweakInject/BurrowSpringBoardProbe.plist"
 
+# The scenario benchmark (docs/scenarios.md): the scenario programs, the
+# runner built for this scheme, and the scenario tweaks as packages of their
+# own, which "burrow-tests scenarios" installs.
+scenarios="$universal/scenarios"
+case "$scheme" in
+    rootless) runner="$scenarios/burrow-scenarios" ;;
+    roothide) runner="$scenarios/burrow-scenarios-roothide" ;;
+esac
+if [ ! -f "$runner" ]; then
+    echo "missing scenario runner: $runner" >&2
+    exit 1
+fi
+mkdir -p "$libexec/scenarios/programs"
+for program in "$scenarios"/programs/scenario-*; do
+    install -m 0755 "$program" "$libexec/scenarios/programs/$(basename "$program")"
+done
+install -m 0755 "$runner" "$libexec/scenarios/burrow-scenarios"
+scripts/package-scenarios.sh "$scenarios" "$version" "$libexec/scenarios/packages" "$scheme"
+
 # @JB@, @REAL@ and @SCHEME@ are filled in below.
 cat > "$stage/burrow-tests" <<'SCRIPT'
 #!@JB@/bin/sh
@@ -100,7 +119,8 @@ cat > "$stage/burrow-tests" <<'SCRIPT'
 # Runs Burrow's tests on this device, built for arm64 and for arm64e.
 # "burrow-tests probe" checks burrowd instead (with sudo, it can run again
 # after Safe Mode turned the probe off), and "sudo burrow-tests springboard"
-# checks Safe Mode in SpringBoard.
+# checks Safe Mode in SpringBoard. "sudo burrow-tests scenarios" runs the
+# scenario benchmark (see Burrow's docs/scenarios.md).
 if [ "${1:-}" = springboard ]; then
     if [ "$(id -u)" != 0 ]; then
         echo "It crashes SpringBoard on purpose, so it needs root: sudo burrow-tests springboard"
@@ -134,6 +154,46 @@ if [ "${1:-}" = springboard ]; then
     echo "After the third, Safe Mode should turn the probe off in SpringBoard only."
     echo "Then see Codling (System, Burrow) or run: burrowctl events"
     exit 0
+fi
+if [ "${1:-}" = scenarios ]; then
+    if [ "$(id -u)" != 0 ]; then
+        echo "It installs test tweaks and turns them back on, so it needs root: sudo burrow-tests scenarios"
+        exit 1
+    fi
+    scenarios=@JB@/usr/libexec/burrow-tests/scenarios
+    if [ "${2:-}" = remove ]; then
+        installed=$(dpkg-query -W -f '${Package} ${Status}\n' 'com.nexusjb.scenario.*' 2>/dev/null |
+            awk '$NF == "installed" { print $1 }')
+        for package in $installed; do
+            for tweak in $(dpkg -L "$package" | grep '/TweakInject/.*\.dylib$' | sed 's|.*/||; s|\.dylib$||'); do
+                burrowctl enable "$tweak" >/dev/null 2>&1
+            done
+        done
+        [ -z "$installed" ] || dpkg -r $installed
+        echo "The scenario tweaks are removed."
+        exit 0
+    fi
+    if ! command -v burrowctl >/dev/null 2>&1; then
+        echo "Install the Burrow package (com.nexusjb.burrow) first."
+        exit 1
+    fi
+    if ! burrowctl status | grep -Eq '^Tweak loader: +Burrow$'; then
+        echo "Safe Mode works with Burrow's loader only: sudo burrowctl loader burrow, then restart SpringBoard."
+        exit 1
+    fi
+    echo "Installing the scenario tweaks..."
+    if ! dpkg -i "$scenarios"/packages/*.deb >/dev/null; then
+        echo "The scenario tweaks did not install."
+        exit 1
+    fi
+    echo "Running 13 scenarios, each until it stops crashing. This takes about 10 minutes."
+    BURROW_VERSION=$(dpkg-query -W -f '${Version}' com.nexusjb.burrow 2>/dev/null)
+    export BURROW_VERSION
+    details=/var/mobile/Documents/burrow-scenarios-$(date +%Y%m%d-%H%M).json
+    "$scenarios/burrow-scenarios" "$(@REAL@ "$scenarios/programs")" "$details"
+    status=$?
+    echo "To remove the scenario tweaks: sudo burrow-tests scenarios remove"
+    exit $status
 fi
 if [ "${1:-}" = probe ]; then
     if ! command -v burrowctl >/dev/null 2>&1; then
