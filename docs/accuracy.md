@@ -230,7 +230,7 @@ author's own (Ultra Team), so their causes were confirmed in their code.
 | 5 | 2026-12-04 | X | UltraSocial | pending | one crash, not yet checked |
 | 6 | 2026-12-05 | SpringBoard | Ultra Stardust | right | its own bug, fixed by its developer |
 | 7 | 2026-12-07 | Settings (iPad) | none | none | Lynx 2's "Use custom scaling" (MTACS/Lynx2#440); the crash is in Apple's settings code |
-| 8 | 2026-12-07 | backboardd | none | none | LiquidAss 0.1.0b; crashes in QuartzCore at a different place each time, so Safe Mode did not act |
+| 8 | 2026-12-07 | backboardd | none | none | LiquidAss 0.1.0b; crashes in QuartzCore, never three within two minutes, so Safe Mode did not act |
 | 9 | 2026-12-07 | Settings | none | **missed** | the same Lynx 2 bug; Safe Mode ignored the crashes, fixed in #43 |
 | 10, 11 | 2026-12-07 | Settings, SpringBoard | none | none | the same bug with #43: every tweak turned off in Settings, then in SpringBoard |
 | 12 | 2026-12-08 | SpringBoard | DynamicAlertSpringBoard | right | DynamicAlert does not support iOS 16 (pookjw/DynamicAlert#4) |
