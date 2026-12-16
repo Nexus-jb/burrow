@@ -60,6 +60,14 @@ on purpose (`sudo burrow-tests springboard`):
 | iPhone XS Max         | A12  | 18.1.1        | RootHide              |
 | iPhone 14 Pro Max     | A16  | 16.3.1        | Dopamine (rootless)   |
 | iPad (8th generation) | A12  | iPadOS 17.5.1 | Dopamine 3 (rootless) |
+| iPhone 11 Pro Max     | A13  | 26.0          | Dopamine 3 (rootless) |
+
+From iOS 26 the kernel no longer makes a code page executable again once
+the process has written to it, so Burrow writes code through Dopamine 3's
+`hookd` ([docs/hooking.md](docs/hooking.md)). On the
+iPhone 11 Pro Max, `burrow-tests` passes, SpringBoard runs with Burrow's
+loader and hooking engine, and Safe Mode turned off the SpringBoard test
+tweak after its third crash.
 
 Devices with an Apple A12 chip or newer: iPhone XS, iPhone XR and later,
 and the iPads with an A12 chip or newer.
