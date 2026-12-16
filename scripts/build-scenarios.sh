@@ -58,7 +58,7 @@ mkdir -p "$out/programs" "$out/ScenarioInject"
 
 # The program, without ARC (see its source), once per scenario.
 # shellcheck disable=SC2086 # $warnings holds several flags.
-"$@" $warnings -O1 -g -fno-objc-arc tests/scenarios/host.m -o "$out/scenario" -framework Foundation
+"$@" $warnings -O2 -g -fno-objc-arc tests/scenarios/host.m -o "$out/scenario" -framework Foundation
 sign "$out/scenario" tests/ios.entitlements
 for scenario in $scenarios; do
     cp "$out/scenario" "$out/programs/scenario-$scenario"

@@ -71,9 +71,9 @@ static const Scenario scenarios[] = {
       "*", YES },
     { "flaky", "A tweak crashes at two different places", "ScenarioFlaky", "ScenarioFlaky", "*", YES },
     { "other-tweak", "A tweak passes nil to a method, and another tweak's hook of it crashes", "ScenarioCaller",
-      "ScenarioFormatter", "ScenarioFormatter *", YES },
+      "ScenarioFormatter", "ScenarioCaller ScenarioFormatter", YES },
     { "shared-hook-argument", "The outer of two hooks passes a broken object, and the inner hook crashes",
-      "ScenarioHookSecond", "ScenarioHookFirst", "ScenarioHookFirst *", YES },
+      "ScenarioHookSecond", "ScenarioHookFirst", "ScenarioHookFirst ScenarioHookSecond", YES },
     { "host-bug", "The program crashes in its own code, below a tweak's hook", "", "", "*", NO },
     { "host-broken-object", "The program passes a broken object, and a tweak's hook touches it first", "",
       "ScenarioBystander", "ScenarioBystander *", NO },
@@ -532,7 +532,8 @@ static NSString *device_model(void) {
 static int run_all(ScenarioSystem *system, BOOL test, NSString *details) {
     NSMutableArray *results = [NSMutableArray array];
     NSUInteger right = 0, wrong = 0, none = 0, program_right = 0, program_wrong = 0, stopped = 0, innocent = 0,
-               innocent_scenarios = 0, unexpected = 0, count = sizeof scenarios / sizeof *scenarios;
+               innocent_scenarios = 0, unexpected = 0, guilty_off = 0, alone = 0,
+               count = sizeof scenarios / sizeof *scenarios;
     printf("Burrow scenario benchmark: %lu scenarios, %lu tweaks loaded in each\n", (unsigned long)count,
            (unsigned long)all_tweaks().count);
     for (NSUInteger index = 0; index < count; index++) {
@@ -589,6 +590,12 @@ static int run_all(ScenarioSystem *system, BOOL test, NSString *details) {
             verdict = @"wrong";
             wrong++;
         }
+        BOOL cause_off = NO;
+        for (NSString *tweak in cause) {
+            cause_off = cause_off || [off containsObject:tweak] || [off containsObject:@"*"];
+        }
+        guilty_off += cause_off;
+        alone += cause_off && innocent_off == 0;
         stopped += stops;
         innocent += innocent_off;
         innocent_scenarios += innocent_off > 0;
@@ -635,6 +642,7 @@ static int run_all(ScenarioSystem *system, BOOL test, NSString *details) {
             @"off" : off,
             @"innocentOff" : @(innocent_off),
             @"stopped" : @(stops),
+            @"causeOff" : @(cause_off),
             @"runs" : run_list,
             @"asInTheTests" : @(as_expected),
         }];
@@ -647,6 +655,8 @@ static int run_all(ScenarioSystem *system, BOOL test, NSString *details) {
     NSUInteger tweak_caused = right + wrong + none;
     printf("Suspect at the first crash, %lu crashes a tweak caused: %lu right, %lu wrong, %lu none\n",
            (unsigned long)tweak_caused, (unsigned long)right, (unsigned long)wrong, (unsigned long)none);
+    printf("At the end, the tweak at fault was off in %lu of them, and the only one off in %lu\n",
+           (unsigned long)guilty_off, (unsigned long)alone);
     printf("The program's own bugs: %lu with no suspect, %lu with a tweak suspected\n", (unsigned long)program_right,
            (unsigned long)program_wrong);
     printf("Stopped crashing: %lu of %lu\n", (unsigned long)stopped, (unsigned long)count);

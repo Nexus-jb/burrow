@@ -41,6 +41,10 @@ __attribute__((noinline, disable_tail_calls)) static void host_bug(void) {
 
 @implementation BurrowScenarioHost
 
+// Built with optimizations, it ends in a tail call, as optimized apps'
+// methods often do: its own frame is gone from the stack by the time
+// Foundation uses the item, so a crash there shows the caller's frame. The
+// tests on macOS check the scenarios that depend on it.
 - (NSString *)titleForItem:(NSString *)item {
     return [@"Item " stringByAppendingString:item];
 }

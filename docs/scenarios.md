@@ -38,8 +38,8 @@ whether the program then runs.
 | `combination` | Two tweaks crash only together | Tagger with TagReader | TagReader | TagReader | yes |
 | `late-crash` | A tweak leaves a bad value, and the program crashes later in its own code | LateCrash | none | every tweak | yes |
 | `flaky` | A tweak crashes at two different places | Flaky | Flaky | every tweak | yes |
-| `other-tweak` | A tweak passes nil to a method, and another tweak's hook of it crashes | Caller | Formatter | Formatter, then every tweak | yes |
-| `shared-hook-argument` | The outer of two hooks passes a broken object, and the inner hook crashes | HookSecond | HookFirst | HookFirst, then every tweak | yes |
+| `other-tweak` | A tweak passes nil to a method, and another tweak's hook of it crashes | Caller | Formatter | Formatter, then Caller | yes |
+| `shared-hook-argument` | The outer of two hooks passes a broken object, and the inner hook crashes | HookSecond | HookFirst | HookFirst, then HookSecond | yes |
 | `host-bug` | The program crashes in its own code, below a tweak's hook | the program | none | every tweak | no |
 | `host-broken-object` | The program passes a broken object, and a tweak's hook touches it first | the program | Bystander | Bystander, then every tweak | no |
 
@@ -50,10 +50,14 @@ What the rows show:
   holds for a crash in Foundation, while loading, in a part of a package,
   and in a tweak's own library outside the tweak folder.
 - When the crash is in an innocent tweak's code, Safe Mode names that tweak
-  (`other-tweak`, `shared-hook-argument`, `host-broken-object`) and turns
-  it off. The crash then comes back somewhere else, with no tweak to
-  suspect, and after three more crashes within two minutes Safe Mode turns
-  every tweak off in that program, as classic safe modes do.
+  (`other-tweak`, `shared-hook-argument`, `host-broken-object`) and, after
+  the third crash, turns it off. With it gone, the same bug crashes in
+  Foundation, called straight from the tweak at fault, since the program's
+  method ends in a tail call (see `tests/scenarios/host.m`); Safe Mode
+  names that tweak, and three crashes later turns it off too, and the
+  program runs. The innocent tweak stays off until someone turns it back
+  on. In `host-broken-object` the fault is the program's, so every tweak
+  goes off in the end and the crash stays.
 - With no tweak on the stacks (`late-crash`, `host-bug`), Safe Mode names
   no one, and after three crashes within two minutes turns every tweak off
   in that program.
