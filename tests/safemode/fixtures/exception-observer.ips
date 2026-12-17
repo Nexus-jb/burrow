@@ -1,0 +1,323 @@
+{"app_name":"Preferences","timestamp":"2026-12-16 08:43:22.00 -0600","app_version":"1.0","bug_type":"309","os_version":"iPhone OS 16.3.1 (20D67)","name":"Preferences","incident_id":"11111111-2222-3333-4444-000000000062","bundleID":"com.apple.Preferences","slice_uuid":"00000000-0000-0000-0001-000000000008"}
+{
+  "uptime": 1000,
+  "procName": "Preferences",
+  "procPath": "/Applications/Preferences.app/Preferences",
+  "captureTime": "2026-12-16 08:43:21.9386 -0600",
+  "exception": {
+    "type": "EXC_CRASH",
+    "signal": "SIGABRT",
+    "codes": "0x0000000000000000, 0x0000000000000000"
+  },
+  "asi": {
+    "libsystem_c.dylib": [
+      "abort() called"
+    ]
+  },
+  "faultingThread": 0,
+  "threads": [
+    {
+      "triggered": true,
+      "queue": "com.apple.main-thread",
+      "frames": [
+        {
+          "imageOffset": 30324,
+          "imageIndex": 0,
+          "symbol": "__pthread_kill",
+          "symbolLocation": 8
+        },
+        {
+          "imageOffset": 29100,
+          "imageIndex": 1,
+          "symbol": "pthread_kill",
+          "symbolLocation": 268
+        },
+        {
+          "imageOffset": 134284,
+          "imageIndex": 2,
+          "symbol": "abort",
+          "symbolLocation": 180
+        },
+        {
+          "imageOffset": 72588,
+          "imageIndex": 3,
+          "symbol": "abort_message",
+          "symbolLocation": 132
+        },
+        {
+          "imageOffset": 6784,
+          "imageIndex": 3,
+          "symbol": "demangling_terminate_handler()",
+          "symbolLocation": 336
+        },
+        {
+          "imageOffset": 122172,
+          "imageIndex": 4,
+          "symbol": "_objc_terminate()",
+          "symbolLocation": 144
+        },
+        {
+          "imageOffset": 69416,
+          "imageIndex": 3,
+          "symbol": "std::__terminate(void (*)())",
+          "symbolLocation": 20
+        },
+        {
+          "imageOffset": 81612,
+          "imageIndex": 3,
+          "symbol": "__cxa_rethrow",
+          "symbolLocation": 148
+        },
+        {
+          "imageOffset": 104116,
+          "imageIndex": 4,
+          "symbol": "objc_exception_rethrow",
+          "symbolLocation": 44
+        },
+        {
+          "imageOffset": 528244,
+          "imageIndex": 5,
+          "symbol": "CFRunLoopRunSpecific",
+          "symbolLocation": 808
+        },
+        {
+          "imageOffset": 4968,
+          "imageIndex": 6,
+          "symbol": "GSEventRunModal",
+          "symbolLocation": 164
+        },
+        {
+          "imageOffset": 3806824,
+          "imageIndex": 7,
+          "symbol": "-[UIApplication _run]",
+          "symbolLocation": 888
+        },
+        {
+          "imageOffset": 3805900,
+          "imageIndex": 7,
+          "symbol": "UIApplicationMain",
+          "symbolLocation": 340
+        },
+        {
+          "imageOffset": 43780,
+          "imageIndex": 8
+        }
+      ]
+    }
+  ],
+  "usedImages": [
+    {
+      "source": "P",
+      "arch": "arm64e",
+      "base": 4295000064,
+      "size": 1048576,
+      "uuid": "00000000-0000-0000-0001-000000000000",
+      "path": "/usr/lib/system/libsystem_kernel.dylib",
+      "name": "libsystem_kernel.dylib"
+    },
+    {
+      "source": "P",
+      "arch": "arm64e",
+      "base": 4296048640,
+      "size": 1048576,
+      "uuid": "00000000-0000-0000-0001-000000000001",
+      "path": "/usr/lib/system/libsystem_pthread.dylib",
+      "name": "libsystem_pthread.dylib"
+    },
+    {
+      "source": "P",
+      "arch": "arm64e",
+      "base": 4297097216,
+      "size": 1048576,
+      "uuid": "00000000-0000-0000-0001-000000000002",
+      "path": "/usr/lib/system/libsystem_c.dylib",
+      "name": "libsystem_c.dylib"
+    },
+    {
+      "source": "P",
+      "arch": "arm64e",
+      "base": 4298145792,
+      "size": 1048576,
+      "uuid": "00000000-0000-0000-0001-000000000003",
+      "path": "/usr/lib/libc++abi.dylib",
+      "name": "libc++abi.dylib"
+    },
+    {
+      "source": "P",
+      "arch": "arm64e",
+      "base": 4299194368,
+      "size": 1048576,
+      "uuid": "00000000-0000-0000-0001-000000000004",
+      "path": "/usr/lib/libobjc.A.dylib",
+      "name": "libobjc.A.dylib"
+    },
+    {
+      "source": "P",
+      "arch": "arm64e",
+      "base": 4300242944,
+      "size": 1048576,
+      "uuid": "00000000-0000-0000-0001-000000000005",
+      "path": "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation",
+      "name": "CoreFoundation"
+    },
+    {
+      "source": "P",
+      "arch": "arm64e",
+      "base": 4301291520,
+      "size": 1048576,
+      "uuid": "00000000-0000-0000-0001-000000000006",
+      "path": "/System/Library/PrivateFrameworks/GraphicsServices.framework/GraphicsServices",
+      "name": "GraphicsServices"
+    },
+    {
+      "source": "P",
+      "arch": "arm64e",
+      "base": 4302340096,
+      "size": 1048576,
+      "uuid": "00000000-0000-0000-0001-000000000007",
+      "path": "/System/Library/PrivateFrameworks/UIKitCore.framework/UIKitCore",
+      "name": "UIKitCore"
+    },
+    {
+      "source": "P",
+      "arch": "arm64e",
+      "base": 4303388672,
+      "size": 1048576,
+      "uuid": "00000000-0000-0000-0001-000000000008",
+      "path": "/Applications/Preferences.app/Preferences",
+      "name": "Preferences"
+    },
+    {
+      "source": "P",
+      "arch": "arm64e",
+      "base": 4304437248,
+      "size": 1048576,
+      "uuid": "00000000-0000-0000-0001-000000000009",
+      "path": "/System/Library/Frameworks/Foundation.framework/Foundation",
+      "name": "Foundation"
+    },
+    {
+      "source": "P",
+      "arch": "arm64e",
+      "base": 4305485824,
+      "size": 1048576,
+      "uuid": "00000000-0000-0000-0001-000000000010",
+      "path": "/var/jb/Library/PreferenceBundles/ExamplePrefs.bundle/ExamplePrefs",
+      "name": "ExamplePrefs"
+    }
+  ],
+  "bundleInfo": {
+    "CFBundleIdentifier": "com.apple.Preferences",
+    "CFBundleShortVersionString": "1.0"
+  },
+  "lastExceptionBacktrace": [
+    {
+      "imageOffset": 40504,
+      "imageIndex": 5,
+      "symbol": "__exceptionPreprocess",
+      "symbolLocation": 164
+    },
+    {
+      "imageOffset": 96472,
+      "imageIndex": 4,
+      "symbol": "objc_exception_throw",
+      "symbolLocation": 60
+    },
+    {
+      "imageOffset": 1566748,
+      "imageIndex": 5,
+      "symbol": "+[NSObject(NSObject) _copyDescription]",
+      "symbolLocation": 0
+    },
+    {
+      "imageOffset": 13992232,
+      "imageIndex": 7,
+      "symbol": "-[UIResponder doesNotRecognizeSelector:]",
+      "symbolLocation": 260
+    },
+    {
+      "imageOffset": 130896,
+      "imageIndex": 5,
+      "symbol": "___forwarding___",
+      "symbolLocation": 1592
+    },
+    {
+      "imageOffset": 557856,
+      "imageIndex": 5,
+      "symbol": "_CF_forwarding_prep_0",
+      "symbolLocation": 96
+    },
+    {
+      "imageOffset": 226228,
+      "imageIndex": 5,
+      "symbol": "__CFNOTIFICATIONCENTER_IS_CALLING_OUT_TO_AN_OBSERVER__",
+      "symbolLocation": 148
+    },
+    {
+      "imageOffset": 792308,
+      "imageIndex": 5,
+      "symbol": "_CFXRegistrationPost",
+      "symbolLocation": 440
+    },
+    {
+      "imageOffset": 380172,
+      "imageIndex": 9,
+      "symbol": "-[NSNotificationCenter postNotificationName:object:userInfo:]",
+      "symbolLocation": 92
+    },
+    {
+      "imageOffset": 4139488,
+      "imageIndex": 7,
+      "symbol": "-[UIDevice(UIDevicePrivate) _setBatteryState:]",
+      "symbolLocation": 116
+    },
+    {
+      "imageOffset": 4442408,
+      "imageIndex": 7,
+      "symbol": "-[UIDevice setBatteryMonitoringEnabled:]",
+      "symbolLocation": 1196
+    },
+    {
+      "imageOffset": 332196,
+      "imageIndex": 10
+    },
+    {
+      "imageOffset": 60828,
+      "imageIndex": 10
+    },
+    {
+      "imageOffset": 724276,
+      "imageIndex": 7,
+      "symbol": "-[UIViewController __viewWillAppear:]",
+      "symbolLocation": 104
+    },
+    {
+      "imageOffset": 528048,
+      "imageIndex": 5,
+      "symbol": "CFRunLoopRunSpecific",
+      "symbolLocation": 612
+    },
+    {
+      "imageOffset": 4968,
+      "imageIndex": 6,
+      "symbol": "GSEventRunModal",
+      "symbolLocation": 164
+    },
+    {
+      "imageOffset": 3806824,
+      "imageIndex": 7,
+      "symbol": "-[UIApplication _run]",
+      "symbolLocation": 888
+    },
+    {
+      "imageOffset": 3805900,
+      "imageIndex": 7,
+      "symbol": "UIApplicationMain",
+      "symbolLocation": 340
+    },
+    {
+      "imageOffset": 43780,
+      "imageIndex": 8
+    }
+  ]
+}

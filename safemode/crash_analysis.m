@@ -122,6 +122,33 @@ static NSSet<NSString *> *crash_machinery(void) {
     return machinery;
 }
 
+// Whether a frame of an uncaught exception's backtrace only throws it, or
+// forwards a message that no method answers to the method that throws:
+// the code that went wrong is below these frames. Without symbols, only the
+// crash machinery's own images can be told apart.
+static BOOL throws_exception(BurrowCrashFrame *frame) {
+    if (frame.image.path && [crash_machinery() containsObject:frame.image.path]) {
+        return YES;
+    }
+    NSString *symbol = frame.symbol;
+    if (!symbol.length) {
+        return NO;
+    }
+    static NSSet<NSString *> *throwing;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        throwing = [NSSet setWithArray:@[
+            @"__exceptionPreprocess", @"_CFThrowFormattedException", @"___forwarding___", @"_CF_forwarding_prep_0",
+            @"_CF_forwarding_prep_1", @"-[NSException raise]", @"+[NSException raise:format:]",
+            @"+[NSException raise:format:arguments:]",
+            // How the reports of iOS 16 name -[NSObject doesNotRecognizeSelector:].
+            @"+[NSObject(NSObject) _copyDescription]"
+        ]];
+    });
+    return [throwing containsObject:symbol] || [symbol hasSuffix:@" doesNotRecognizeSelector:]"] ||
+           [symbol hasPrefix:@"-[NSAssertionHandler handleFailureIn"];
+}
+
 static NSString *location_of(BurrowCrashFrame *frame) {
     NSString *image = frame.image.name ?: frame.image.path.lastPathComponent ?: @"?";
     return frame.symbol.length ? [NSString stringWithFormat:@"%@ (%@ + %llu)", image, frame.symbol, frame.symbolOffset]
@@ -380,9 +407,19 @@ static BOOL has_any_prefix(NSString *path, NSArray<NSString *> *prefixes) {
     analysis.culprit = culprit;
     analysis.culpritFrame = culprit ? frame : nil;
 
-    // Where it happened: the suspect, or else the first frame past
-    // the crash machinery.
+    // Where it happened: the suspect; or else where an uncaught exception
+    // was thrown, since its crashed thread only rethrows it from the run
+    // loop, the same for every exception; or else the first frame of the
+    // crashed thread past the crash machinery.
     BurrowCrashFrame *where = analysis.culpritFrame;
+    for (BurrowCrashFrame *candidate in report.lastExceptionFrames) {
+        if (where) {
+            break;
+        }
+        if (!throws_exception(candidate)) {
+            where = candidate;
+        }
+    }
     for (BurrowCrashFrame *candidate in report.crashedThreadFrames) {
         if (where) {
             break;

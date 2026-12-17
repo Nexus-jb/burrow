@@ -317,6 +317,22 @@ static void test_fixtures(NSString *fixtures, NSString *scratch) {
     CHECK([[pointer analyzeReport:fixture(fixtures, @"exception-unnamed.ips")].reason
         isEqualToString:@"an uncaught exception (SIGABRT) in Bar.dylib + 0x1a2c"]);
 
+    // With no tweak on the stacks, an uncaught exception is placed where it
+    // was thrown, past the frames that throw it or forward a message no
+    // method answers. Its crashed thread only rethrows it from the run loop,
+    // the same for every exception.
+    BurrowCrashReport *gesture = fixture(fixtures, @"exception-system.ips");
+    CHECK([gesture.crashedThreadFrames[9].symbol isEqualToString:@"CFRunLoopRunSpecific"]);
+    BurrowCrashAnalysis *untouched = [pointer analyzeReport:gesture];
+    CHECK(untouched.culprit == nil);
+    CHECK([untouched.reason
+        isEqualToString:@"an uncaught exception (SIGABRT) in UIKitCore "
+                        @"(-[UIGestureRecognizer _internalShouldReceiveTouch:forEvent:recognizerView:] + 192)"]);
+    BurrowCrashAnalysis *observer = [pointer analyzeReport:fixture(fixtures, @"exception-observer.ips")];
+    CHECK(observer.culprit == nil);
+    CHECK([observer.reason isEqualToString:@"an uncaught exception (SIGABRT) in CoreFoundation "
+                                           @"(__CFNOTIFICATIONCENTER_IS_CALLING_OUT_TO_AN_OBSERVER__ + 148)"]);
+
     // A repeated crash at a tweak no package lists turns off that tweak
     // alone. The crashes are more than two minutes apart, so the loop rule
     // does not act first.
