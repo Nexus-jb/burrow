@@ -857,7 +857,7 @@ static void test_crash_log(NSString *fixtures, NSString *dpkg, NSString *scratch
 
 // The crash log as burrowctl json gives it: crashes with a suspect,
 // newest first, with the exception, the frames by file name, and nothing
-// that names a path.
+// that names a path; and apart from them, those with none.
 static void test_crash_json(NSString *fixtures, NSString *dpkg, NSString *scratch) {
     BurrowCrashAnalyzer *analyzer = [[BurrowCrashAnalyzer alloc]
         initWithTweakDirectories:@[ @"/var/jb/usr/lib/TweakInject", [RealRoot stringByAppendingString:@"/usr/lib/TweakInject"] ]
@@ -905,6 +905,27 @@ static void test_crash_json(NSString *fixtures, NSString *dpkg, NSString *scratc
     CHECK(BurrowCrashJSONEntries(log, 1).count == 1);
     CHECK(BurrowCrashJSONEntries(log, 0).count == 0);
 
+    // The crashes with no suspect come apart, in the same form, with a
+    // null tweak and every tweak that was loaded.
+    NSArray<NSDictionary *> *unsuspected = BurrowCrashJSONEntriesWithoutSuspect(log, 10);
+    CHECK([NSJSONSerialization isValidJSONObject:unsuspected]);
+    CHECK(unsuspected.count == (thrown[BurrowCrashLogTweak] ? 1u : 2u));
+    NSDictionary *fault = unsuspected.lastObject;
+    CHECK(fault[@"tweak"] == [NSNull null]);
+    CHECK([fault[@"process"] isEqualToString:@"Example"]);
+    CHECK([fault[@"bundleIdentifier"] isEqualToString:@"com.example.app"]);
+    CHECK([fault[@"tweaks"] isKindOfClass:[NSArray class]]);
+    CHECK([fault[@"reason"] hasPrefix:@"EXC_BAD_ACCESS (SIGSEGV) in Example"]);
+    CHECK([fault[@"frames"] count] == 3);
+    for (NSDictionary *entry in unsuspected) {
+        CHECK(entry[@"tweak"] == [NSNull null]);
+    }
+    for (NSDictionary *entry in crashes) {
+        CHECK([entry[@"tweak"] isKindOfClass:[NSString class]]);
+    }
+    CHECK(BurrowCrashJSONEntriesWithoutSuspect(log, 1).count == 1);
+    CHECK(BurrowCrashJSONEntriesWithoutSuspect(log, 0).count == 0);
+
     // An uncaught exception gives where it was thrown, and its name and
     // message, cut to the limit.
     if (thrown[BurrowCrashLogTweak]) {
@@ -949,6 +970,7 @@ static void test_crash_json(NSString *fixtures, NSString *dpkg, NSString *scratc
     CHECK(![[NSFileManager defaultManager] fileExistsAtPath:kept_copy]);
     CHECK([[NSFileManager defaultManager] fileExistsAtPath:neighbour]);
     CHECK(BurrowCrashJSONEntries(log, 10).count == 0);
+    CHECK(BurrowCrashJSONEntriesWithoutSuspect(log, 10).count == 0);
     CHECK([log clearEntries:&cleared error:&clear_error] && cleared == 0);
     // A crash after the clear is logged as before.
     CHECK(record(log, fixtures, @"segv.ips") != nil);

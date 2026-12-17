@@ -2,8 +2,9 @@
 //
 // The crash log as burrowctl json gives it to package managers: the crashes
 // with a suspect, so that a package manager can show them and, with
-// the person's consent, send one to the tweak's developer. Nothing here
-// leaves the device. See docs/safe-mode.md.
+// the person's consent, send one to the tweak's developer, and the crashes
+// with none, only to show. Nothing here leaves the device. See
+// docs/safe-mode.md.
 
 #import <Foundation/Foundation.h>
 
@@ -24,5 +25,10 @@ NSDictionary *BurrowCrashJSONEntry(NSDictionary *entry, BurrowCrashReport *_Null
 
 // The newest entries with a suspect, newest first, at most limit.
 NSArray<NSDictionary *> *BurrowCrashJSONEntries(BurrowCrashLog *log, NSUInteger limit);
+
+// The newest entries with no suspect, newest first, at most limit: crashes
+// of processes with tweaks loaded where no tweak's code was to blame. Their
+// tweak is null, and their tweaks are every tweak that was loaded.
+NSArray<NSDictionary *> *BurrowCrashJSONEntriesWithoutSuspect(BurrowCrashLog *log, NSUInteger limit);
 
 NS_ASSUME_NONNULL_END

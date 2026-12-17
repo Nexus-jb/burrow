@@ -289,10 +289,15 @@ The log keeps the 50 newest entries and deletes the copies of older ones,
 and `burrowctl clear-crashes` empties it when the person asks.
 Each crash is recorded once. Nothing leaves the device by itself.
 `burrowctl json` gives the ten newest crashes with a suspect to the
-package manager, with the exception and the crashed thread's frames, each
-image named by its file name and never by its path (`crash_json.m`). A
-package manager may send one to the tweak's developer, only with the
-person's consent; Codling's `docs/reports.md` describes how it does.
+package manager in `crashes`, with the exception and the crashed thread's
+frames, each image named by its file name and never by its path
+(`crash_json.m`). A package manager may send one to the tweak's developer,
+only with the person's consent; Codling's `docs/reports.md` describes how
+it does. The ten newest crashes with no suspect come in
+`crashesWithoutSuspect`, in the same form with a null `tweak` and every
+tweak that was loaded in `tweaks`: a package manager shows them, so that
+the person sees every crash Burrow logged, but sends them to no one, since
+no developer is to blame.
 
 ## Running it
 
