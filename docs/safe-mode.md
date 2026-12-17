@@ -212,6 +212,15 @@ turned off every tweak in backboardd: crashed 3 times within 120 seconds, and no
 turned off Foo in com.apple.springboard: the process was killed by the watchdog for not responding while Foo was being loaded
 ```
 
+A reason says where the crash happened: in the suspect's code; or else,
+for an uncaught exception, where it was thrown, past the frames that throw
+it or forward a message no method answers (`__exceptionPreprocess`,
+`doesNotRecognizeSelector:`, `___forwarding___`); or else at the first
+frame of the crashed thread past the crash machinery. The crashed thread of
+an uncaught exception only rethrows it from the run loop
+(`CFRunLoopRunSpecific`), the same for every exception, so two different
+bugs would read alike there.
+
 The events are for the package manager to show, next to a way to turn the
 tweak back on. `burrowctl enable TWEAK [PROCESS]` turns a tweak back on, in
 one process as Safe Mode named it; with `*` as the process, in
