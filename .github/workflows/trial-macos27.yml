@@ -28,3 +28,23 @@ jobs:
           name: kept-reports
           path: ${{ runner.temp }}/kept-reports
           if-no-files-found: warn
+      - name: Show what the reports say about the crash
+        env:
+          KEPT: ${{ runner.temp }}/kept-reports
+        run: |
+          python3 - <<'PY'
+          import glob, json, os
+          for path in sorted(glob.glob(os.environ["KEPT"] + "/*.ips")):
+              text = open(path).read()
+              header, body = text.split("\n", 1)
+              report = json.loads(body)
+              thread = report["threads"][report["faultingThread"]]
+              print("==", os.path.basename(path))
+              for key in ("exception", "termination", "asi", "lastExceptionBacktrace"):
+                  if key in report:
+                      print(key, json.dumps(report[key])[:2000])
+              print("thread name", thread.get("name"))
+              for frame in thread.get("frames", [])[:6]:
+                  image = report["usedImages"][frame["imageIndex"]]
+                  print("  ", image.get("name"), frame.get("symbol"), frame.get("symbolLocation"))
+          PY
