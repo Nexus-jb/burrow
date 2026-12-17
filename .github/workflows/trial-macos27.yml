@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: Apache-2.0
+# A trial, not for merging: runs the Safe Mode tests on macOS 27 and keeps
+# the crash reports of the test program.
+name: Trial macOS 27
+
+on:
+  push:
+    branches: [trial/macos27-initializer]
+
+permissions:
+  contents: read
+
+jobs:
+  safemode:
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: sw_vers
+      - run: brew install dpkg
+      - name: Safe Mode tests
+        continue-on-error: true
+        env:
+          BURROW_KEEP_REPORTS: ${{ runner.temp }}/kept-reports
+        run: make test-safemode < /dev/null
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kept-reports
+          path: ${{ runner.temp }}/kept-reports
+          if-no-files-found: warn

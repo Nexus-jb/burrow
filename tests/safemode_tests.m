@@ -1749,6 +1749,14 @@ static void crash_once_and_check(BurrowSafeMode *safe_mode, BurrowCrashLog *log,
         printf("[crashlog] %s\n", [BurrowCrashLog describeEntry:entry].UTF8String);
     }
 
+    // Trial only: keep a copy for the workflow to upload.
+    NSString *kept = NSProcessInfo.processInfo.environment[@"BURROW_KEEP_REPORTS"];
+    if (kept.length) {
+        [[NSFileManager defaultManager] createDirectoryAtPath:kept withIntermediateDirectories:YES attributes:nil error:NULL];
+        [[NSFileManager defaultManager] copyItemAtPath:path
+                                                toPath:[kept stringByAppendingPathComponent:path.lastPathComponent]
+                                                 error:NULL];
+    }
     // The report was made by this test; leave no trace of it.
     [[NSFileManager defaultManager] removeItemAtPath:path error:NULL];
 }
