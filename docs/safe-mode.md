@@ -103,9 +103,12 @@ While Burrow's loader opens a tweak, it names the thread
 crash in dyld or the Objective-C runtime while a tweak was opened, before
 any of its code ran, therefore names that tweak, though no tweak is on a
 stack. Such a crash is how a tweak built with the old arm64e ABI fails
-without the shim (see [loader.md](loader.md)). Thread names are cut at 63
-bytes; a cut name is completed from the tweak directory when only one tweak
-starts with it.
+without the shim (see [loader.md](loader.md)). It is also how an exception
+thrown by a tweak's constructor looks on macOS 27: dyld catches it and calls
+`abort_report_np`, so the report has neither the tweak's frames nor the
+exception's backtrace, and only the thread's name says which tweak it was.
+Thread names are cut at 63 bytes; a cut name is completed from the tweak
+directory when only one tweak starts with it.
 
 ## Hangs while a tweak loads
 

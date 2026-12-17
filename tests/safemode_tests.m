@@ -194,6 +194,22 @@ static void test_fixtures(NSString *fixtures, NSString *scratch) {
     CHECK([loading.reason isEqualToString:@"EXC_BAD_ACCESS (SIGBUS) while Gamma was being loaded in dyld "
                                           @"(dyld4::APIs::dlopen_from(char const*, int, void*) + 8)"]);
 
+    // An exception thrown by a tweak's initializer, as dyld on macOS 27
+    // reports it: dyld catches it and calls abort_report_np, so no frame of
+    // the tweak and no exception backtrace is left. The thread's name still
+    // says which tweak the loader was opening.
+    BurrowCrashReport *initializer = fixture(fixtures, @"load-initializer.ips");
+    CHECK([initializer.burrowLoadingTweak isEqualToString:@"Delta"]);
+    CHECK(initializer.lastExceptionFrames.count == 0 && initializer.uncaughtExceptionName == nil);
+    BurrowCrashAnalysis *threw = [[[BurrowCrashAnalyzer alloc]
+        initWithTweakDirectories:@[ @"/var/jb/usr/lib/TweakInject", [RealRoot stringByAppendingString:@"/usr/lib/TweakInject"] ]
+                  jailbreakRoots:@[ @"/var/jb", RealRoot ]] analyzeReport:initializer];
+    CHECK([threw.tweaks isEqualToArray:@[ @"Delta" ]]);
+    CHECK([threw.culprit isEqualToString:@"Delta"]);
+    CHECK(threw.culpritFrame == nil);
+    CHECK([threw.reason hasPrefix:@"EXC_CRASH (SIGABRT) while Delta was being loaded in libdyld.dylib "
+                                  @"(dyld4::LibSystemHelpers::callInitializer("]);
+
     // Foo's package installs a second tweak, FooHelper, and a library
     // outside the tweak directory.
     NSString *dpkg = [scratch stringByAppendingPathComponent:@"fixtures-dpkg"];
@@ -1710,7 +1726,9 @@ static void crash_once_and_check(BurrowSafeMode *safe_mode, BurrowCrashLog *log,
         CHECK([event[BurrowSafeModeEventTweak] isEqualToString:tweak]);
         NSString *reason = event[BurrowSafeModeEventReason];
         CHECK([reason hasPrefix:@"crashed 3 times within 10 minutes, each time "]);
-        CHECK([reason containsString:[tweak stringByAppendingString:@".dylib"]]);
+        // The tweak is named: where it crashed in its own code, or as the
+        // one being loaded when nothing of it is on the stack.
+        CHECK([reason containsString:tweak]);
         if (report.uncaughtExceptionName) {
             CHECK([reason containsString:report.uncaughtExceptionName]);
         }
