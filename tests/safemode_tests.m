@@ -23,6 +23,7 @@
 #import "tweak_filters.h"
 
 #include "jbroot.h"
+#include "objc_signing.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -1662,6 +1663,132 @@ static void test_inspect(NSString *scratch) {
     CHECK(found != NSNotFound);
 }
 
+// A thin arm64e library with two classes, laid out as a linker does: the
+// class list in __DATA_CONST, the classes in __DATA, and chained fixups in
+// the given pointer format for both. Each class's isa is an authenticated
+// rebase with the arm64e ABI's key and discriminator, or a plain one.
+static NSMutableData *arm64e_classes(BOOL signed_isa, uint16_t format, const char *list_name) {
+    NSMutableData *data = [NSMutableData dataWithLength:0xc000 + 96];
+    uint8_t *bytes = data.mutableBytes;
+    struct mach_header_64 header = { MH_MAGIC_64, CPU_TYPE_ARM64, (cpu_subtype_t)0x80000002, MH_DYLIB, 4, 392, 0, 0 };
+    memcpy(bytes, &header, sizeof header);
+    uint32_t at = sizeof header;
+    struct {
+        const char *name, *section;
+        uint64_t address;
+        uint64_t size;
+    } segments[3] = { { "__TEXT", NULL, 0, 0 }, { "__DATA_CONST", list_name, 0x4000, 16 }, { "__DATA", "__objc_data", 0x8000, 0x50 } };
+    for (int i = 0; i < 3; i++) {
+        struct segment_command_64 segment = { LC_SEGMENT_64, 72, { 0 }, segments[i].address, 0x4000, segments[i].address, 0x4000,
+                                              i ? 3 : 5, i ? 3 : 5, segments[i].section ? 1 : 0, 0 };
+        strncpy(segment.segname, segments[i].name, sizeof segment.segname);
+        if (segments[i].section) {
+            segment.cmdsize += sizeof(struct section_64);
+            struct section_64 section = { { 0 }, { 0 }, segments[i].address, segments[i].size, (uint32_t)segments[i].address, 3, 0, 0, 0, 0, 0, 0 };
+            memcpy(section.sectname, segments[i].section, strlen(segments[i].section) < 16 ? strlen(segments[i].section) : 16);
+            strncpy(section.segname, segments[i].name, sizeof section.segname);
+            memcpy(bytes + at + sizeof segment, &section, sizeof section);
+        }
+        memcpy(bytes + at, &segment, sizeof segment);
+        at += segment.cmdsize;
+    }
+    uint32_t fixups_command[4] = { 0x80000034, 16, 0xc000, 96 };
+    memcpy(bytes + at, fixups_command, sizeof fixups_command);
+    // The class list: two plain rebases, to the classes at 0x8000 and 0x8028.
+    uint64_t entries[2] = { 0x8000 | 1ULL << 51, 0x8028 };
+    memcpy(bytes + 0x4000, entries, sizeof entries);
+    // Each class's isa, to its metaclass; the next one is 5 words further.
+    uint64_t targets[2] = { 0x8050, 0x8078 }, next[2] = { 5, 0 };
+    for (int i = 0; i < 2; i++) {
+        uint64_t raw = targets[i] | next[i] << 51;
+        if (signed_isa) {
+            raw |= 0x6ae1ULL << 32 | 1ULL << 48 | 2ULL << 49 | 1ULL << 63;
+        }
+        memcpy(bytes + 0x8000 + 0x28 * i, &raw, sizeof raw);
+    }
+    // The fixups: a header, the starts in the image (three segments, none
+    // for __TEXT) and the starts in each data segment, one page each.
+    uint8_t *fixups = bytes + 0xc000;
+    uint32_t fixups_header[7] = { 0, 32, 96, 96, 0, 1, 0 };
+    memcpy(fixups, fixups_header, sizeof fixups_header);
+    uint32_t image_starts[4] = { 3, 0, 16, 40 };
+    memcpy(fixups + 32, image_starts, sizeof image_starts);
+    for (int i = 0; i < 2; i++) {
+        uint8_t *starts = fixups + 32 + image_starts[2 + i];
+        uint32_t size = 24;
+        uint16_t page_size = 0x4000, page_count = 1, first = 0;
+        uint64_t segment_offset = 0x4000 * (uint64_t)(i + 1);
+        memcpy(starts, &size, 4);
+        memcpy(starts + 4, &page_size, 2);
+        memcpy(starts + 6, &format, 2);
+        memcpy(starts + 8, &segment_offset, 8);
+        memcpy(starts + 20, &page_count, 2);
+        memcpy(starts + 22, &first, 2);
+    }
+    return data;
+}
+
+static enum burrow_class_signing class_signing(NSString *scratch, NSString *name, NSData *data) {
+    NSString *path = [scratch stringByAppendingPathComponent:name];
+    [data writeToFile:path atomically:YES];
+    return burrow_arm64e_class_signing(path.fileSystemRepresentation);
+}
+
+// A library whose arm64e classes are not signed crashes every arm64e process
+// that loads it, in readClass; burrowctl check names it.
+static void test_class_signing(NSString *scratch) {
+    CHECK(class_signing(scratch, @"signed.dylib", arm64e_classes(YES, 12, "__objc_classlist")) == BURROW_CLASSES_SIGNED);
+    CHECK(class_signing(scratch, @"unsigned.dylib", arm64e_classes(NO, 12, "__objc_classlist")) == BURROW_CLASSES_UNSIGNED);
+    // DYLD_CHAINED_PTR_ARM64E and DYLD_CHAINED_PTR_ARM64E_USERLAND too; not
+    // DYLD_CHAINED_PTR_64, which is no arm64e format.
+    CHECK(class_signing(scratch, @"arm64e-format.dylib", arm64e_classes(NO, 1, "__objc_classlist")) == BURROW_CLASSES_UNSIGNED);
+    CHECK(class_signing(scratch, @"userland.dylib", arm64e_classes(NO, 9, "__objc_classlist")) == BURROW_CLASSES_UNSIGNED);
+    CHECK(class_signing(scratch, @"format-64.dylib", arm64e_classes(NO, 2, "__objc_classlist")) == BURROW_CLASSES_UNKNOWN);
+    CHECK(class_signing(scratch, @"no-classes.dylib", arm64e_classes(NO, 12, "__objc_catlist")) == BURROW_CLASSES_UNKNOWN);
+
+    // Only the arm64e slice with the new ABI counts: an arm64 library, or one
+    // with the old ABI, is unknown.
+    NSMutableData *arm64 = arm64e_classes(NO, 12, "__objc_classlist");
+    uint32_t subtypes[2] = { 0, 2 };
+    for (int i = 0; i < 2; i++) {
+        memcpy((uint8_t *)arm64.mutableBytes + 8, &subtypes[i], 4);
+        CHECK(class_signing(scratch, @"other-slice.dylib", arm64) == BURROW_CLASSES_UNKNOWN);
+    }
+    // A fat file: an arm64 slice, then the arm64e slice with unsigned classes.
+    NSData *thin = arm64e_classes(NO, 12, "__objc_classlist");
+    NSMutableData *fat = [NSMutableData dataWithLength:0x14000 + thin.length];
+    uint32_t fat_words[12] = { OSSwapHostToBigInt32(FAT_MAGIC), OSSwapHostToBigInt32(2),
+                               OSSwapHostToBigInt32(CPU_TYPE_ARM64), 0, OSSwapHostToBigInt32(0x4000),
+                               OSSwapHostToBigInt32((uint32_t)arm64.length), OSSwapHostToBigInt32(14),
+                               OSSwapHostToBigInt32(CPU_TYPE_ARM64), OSSwapHostToBigInt32(0x80000002),
+                               OSSwapHostToBigInt32(0x14000), OSSwapHostToBigInt32((uint32_t)thin.length),
+                               OSSwapHostToBigInt32(14) };
+    memcpy(fat.mutableBytes, fat_words, sizeof fat_words);
+    memcpy((uint8_t *)fat.mutableBytes + 0x4000, arm64.bytes, arm64.length);
+    memcpy((uint8_t *)fat.mutableBytes + 0x14000, thin.bytes, thin.length);
+    CHECK(class_signing(scratch, @"fat.dylib", fat) == BURROW_CLASSES_UNSIGNED);
+
+    // What cannot be followed is unknown: a page with no fixups, a cut file,
+    // a missing one.
+    NSMutableData *no_starts = arm64e_classes(NO, 12, "__objc_classlist");
+    uint16_t none = 0xffff;
+    memcpy((uint8_t *)no_starts.mutableBytes + 0xc000 + 32 + 40 + 22, &none, 2);
+    CHECK(class_signing(scratch, @"no-starts.dylib", no_starts) == BURROW_CLASSES_UNKNOWN);
+    NSData *cut = [arm64e_classes(NO, 12, "__objc_classlist") subdataWithRange:NSMakeRange(0, 0xc000 + 40)];
+    CHECK(class_signing(scratch, @"cut.dylib", cut) == BURROW_CLASSES_UNKNOWN);
+    CHECK(burrow_arm64e_class_signing([scratch stringByAppendingPathComponent:@"missing.dylib"].fileSystemRepresentation) ==
+          BURROW_CLASSES_UNKNOWN);
+
+    // This program's own classes, as the compiler emitted them: signed in an
+    // arm64e build; an arm64 build has no arm64e slice.
+    enum burrow_class_signing own = burrow_arm64e_class_signing(NSBundle.mainBundle.executablePath.fileSystemRepresentation);
+#if defined(__arm64e__)
+    CHECK(own == BURROW_CLASSES_SIGNED);
+#else
+    CHECK(own == BURROW_CLASSES_UNKNOWN);
+#endif
+}
+
 #pragma mark Real crashes
 
 // Runs crash-target and returns what it printed. *crashed is set when a
@@ -1994,6 +2121,7 @@ int main(int argc, char **argv) {
         test_switch(scratch);
         test_roothide_switch(scratch);
         test_inspect(scratch);
+        test_class_signing(scratch);
         test_tweak_injection(scratch);
         test_real_crashes(dir, scratch);
         [[NSFileManager defaultManager] removeItemAtPath:scratch error:NULL];

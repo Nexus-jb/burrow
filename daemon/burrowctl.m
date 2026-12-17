@@ -54,6 +54,8 @@
 #import "switch.h"
 #import "tweak_filters.h"
 
+#include "objc_signing.h"
+
 #include <dlfcn.h>
 #include <limits.h>
 #include <stdlib.h>
@@ -421,6 +423,9 @@ static int check(BurrowServicePaths *paths) {
     NSMutableArray<NSString *> *ranges = [NSMutableArray array];
     NSMutableArray<NSString *> *managers = [NSMutableArray array];
     NSMutableDictionary<NSString *, NSArray<NSString *> *> *oldLibraries = [NSMutableDictionary dictionary];
+    // Tweaks, and libraries they load, whose arm64e Objective-C classes are
+    // not signed (src/objc_signing.h).
+    NSMutableOrderedSet<NSString *> *unsignedClasses = [NSMutableOrderedSet orderedSet];
     // What the tweaks, and the libraries they load, take from the hooking
     // engine: each symbol and the tweaks that need it.
     NSArray<NSString *> *engineNames =
@@ -453,7 +458,13 @@ static int check(BurrowServicePaths *paths) {
                 }
             }
         }
+        if (burrow_arm64e_class_signing(tweakPath.fileSystemRepresentation) == BURROW_CLASSES_UNSIGNED) {
+            [unsignedClasses addObject:tweak];
+        }
         for (NSString *library in libraries) {
+            if (burrow_arm64e_class_signing(library.fileSystemRepresentation) == BURROW_CLASSES_UNSIGNED) {
+                [unsignedClasses addObject:[NSString stringWithFormat:@"%@ (used by %@)", library.lastPathComponent, tweak]];
+            }
             if ([BurrowArm64eABI(library) isEqualToString:@"old"]) {
                 NSString *key = library.lastPathComponent;
                 oldLibraries[key] = [oldLibraries[key] ?: @[] arrayByAddingObject:tweak];
@@ -482,6 +493,21 @@ static int check(BurrowServicePaths *paths) {
     }
     print([NSString stringWithFormat:@"Old ABI libs:    %@", libraryLines.count ? [libraryLines componentsJoinedByString:@"; "] : @"none"]);
     print([NSString stringWithFormat:@"OldABI shim:     %@", shim ? @"installed" : @"not installed"]);
+    // Settings bundles are loaded into Settings, by PreferenceLoader, when
+    // their page opens.
+    NSMutableArray<NSString *> *unsignedBundles = [NSMutableArray array];
+    NSString *bundles = BurrowJailbreakPath(@"/Library/PreferenceBundles");
+    for (NSString *name in [[files contentsOfDirectoryAtPath:bundles error:NULL] sortedArrayUsingSelector:@selector(compare:)]) {
+        NSBundle *bundle = [name.pathExtension isEqualToString:@"bundle"]
+                               ? [NSBundle bundleWithPath:[bundles stringByAppendingPathComponent:name]]
+                               : nil;
+        NSString *executable = bundle.executablePath;
+        if (executable && burrow_arm64e_class_signing(executable.fileSystemRepresentation) == BURROW_CLASSES_UNSIGNED) {
+            [unsignedBundles addObject:name.stringByDeletingPathExtension];
+        }
+    }
+    print([NSString stringWithFormat:@"Unsigned ObjC:   %@", unsignedClasses.count ? [unsignedClasses.array componentsJoinedByString:@", "] : @"none"]);
+    print([NSString stringWithFormat:@"Unsigned prefs:  %@", unsignedBundles.count ? [unsignedBundles componentsJoinedByString:@", "] : @"none"]);
     print([NSString stringWithFormat:@"Version range:   %@ (never loaded, as with ElleKit)",
                                      ranges.count ? [ranges componentsJoinedByString:@", "] : @"none"]);
     print([NSString stringWithFormat:@"Tweak managers:  %@", managers.count ? [managers componentsJoinedByString:@", "] : @"none"]);
@@ -513,6 +539,12 @@ static int check(BurrowServicePaths *paths) {
     }
     if ((old.count || oldLibraries.count) && !shim) {
         print(@"Tweaks with the old arm64e ABI crash arm64e processes without the shim.");
+        return 1;
+    }
+    if (unsignedClasses.count || unsignedBundles.count) {
+        print(@"Their arm64e Objective-C classes are not signed: they crash every arm64e process that loads them, as "
+              @"it starts or as their settings open. Their developers need to build them with a toolchain that "
+              @"signs Objective-C metadata, such as Xcode's.");
         return 1;
     }
     return 0;
