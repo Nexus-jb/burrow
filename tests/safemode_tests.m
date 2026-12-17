@@ -492,6 +492,75 @@ static NSDictionary *record(BurrowCrashLog *log, NSString *dir, NSString *name) 
     return entry;
 }
 
+// The scenario benchmark copies the crash log before it runs and puts it
+// back afterwards: its own crashes go, with their copies; the entries they
+// pushed out come back, with theirs; crashes of other programs meanwhile
+// stay.
+static void test_crash_log_restore(NSString *fixtures, NSString *scratch) {
+    NSFileManager *files = [NSFileManager defaultManager];
+    BurrowCrashAnalyzer *analyzer = [[BurrowCrashAnalyzer alloc]
+        initWithTweakDirectories:@[ @"/var/jb/usr/lib/TweakInject", [RealRoot stringByAppendingString:@"/usr/lib/TweakInject"] ]
+                  jailbreakRoots:@[ @"/var/jb", RealRoot ]];
+    NSString *reports = [scratch stringByAppendingPathComponent:@"restore-reports"];
+    NSString *directory = [scratch stringByAppendingPathComponent:@"restore-log"];
+    NSString *copy = [scratch stringByAppendingPathComponent:@"restore-copy"];
+    BurrowCrashLog *log = [[BurrowCrashLog alloc] initWithDirectory:directory analyzer:analyzer packages:nil];
+    log.maximumEntries = 3;
+    NSDictionary *first = record(log, reports, repeat_fixture(fixtures, @"segv.ips", reports, 10, @{}));
+    NSDictionary *second = record(log, reports, repeat_fixture(fixtures, @"exception.ips", reports, 20, @{}));
+    CHECK(first != nil && second != nil);
+    NSError *error = nil;
+    CHECK([log copyToDirectory:copy error:&error]);
+    CHECK(![log copyToDirectory:copy error:&error] && error != nil);
+
+    // Crashes of a scenario program fill the log and push out both entries
+    // and their copies; a crash of another program comes in between.
+    NSDictionary *scenario = @{ @"\"procName\": \"Example\"" : @"\"procName\": \"scenario-demo\"" };
+    CHECK(record(log, reports, repeat_fixture(fixtures, @"exception.ips", reports, 30, scenario)) != nil);
+    NSDictionary *meanwhile = record(log, reports, repeat_fixture(fixtures, @"exception.ips", reports, 40, @{}));
+    CHECK(meanwhile != nil);
+    CHECK(record(log, reports, repeat_fixture(fixtures, @"exception.ips", reports, 50, scenario)) != nil);
+    CHECK(record(log, reports, repeat_fixture(fixtures, @"exception.ips", reports, 60, scenario)) != nil);
+    CHECK(log.entries.count == 3);
+    CHECK(![files fileExistsAtPath:[log pathOfReportInEntry:first]]);
+    CHECK(![files fileExistsAtPath:[log pathOfReportInEntry:second]]);
+
+    BOOL (^scenarios)(NSDictionary *) = ^BOOL(NSDictionary *entry) {
+        return [entry[BurrowCrashLogProcess] hasPrefix:@"scenario-"];
+    };
+    NSUInteger dropped = 0;
+    CHECK([log restoreCopyInDirectory:copy dropping:scenarios dropped:&dropped error:&error]);
+    // The first scenario crash had already been pushed out by the others.
+    CHECK(dropped == 2);
+    NSArray *incidents = @[ first[BurrowCrashLogIncident], second[BurrowCrashLogIncident], meanwhile[BurrowCrashLogIncident] ];
+    CHECK([[log.entries valueForKey:BurrowCrashLogIncident] isEqualToArray:incidents]);
+    for (NSDictionary *entry in log.entries) {
+        CHECK([files fileExistsAtPath:[log pathOfReportInEntry:entry]]);
+    }
+    CHECK([files contentsOfDirectoryAtPath:[directory stringByAppendingPathComponent:@"reports"] error:NULL].count == 3);
+
+    // Putting it back again changes nothing; without a copy, nothing is done.
+    CHECK([log restoreCopyInDirectory:copy dropping:scenarios dropped:&dropped error:&error] && dropped == 0);
+    CHECK([[log.entries valueForKey:BurrowCrashLogIncident] isEqualToArray:incidents]);
+    error = nil;
+    CHECK(![log restoreCopyInDirectory:[scratch stringByAppendingPathComponent:@"no-copy"]
+                              dropping:scenarios
+                               dropped:&dropped
+                                 error:&error]);
+    CHECK(error != nil && log.entries.count == 3);
+
+    // A log that was never written copies to an empty one, which puts back
+    // nothing but the later entries that stay.
+    BurrowCrashLog *fresh = [[BurrowCrashLog alloc] initWithDirectory:[scratch stringByAppendingPathComponent:@"restore-fresh"]
+                                                             analyzer:analyzer
+                                                             packages:nil];
+    NSString *fresh_copy = [scratch stringByAppendingPathComponent:@"restore-fresh-copy"];
+    CHECK([fresh copyToDirectory:fresh_copy error:&error]);
+    CHECK(record(fresh, reports, repeat_fixture(fixtures, @"exception.ips", reports, 70, scenario)) != nil);
+    CHECK([fresh restoreCopyInDirectory:fresh_copy dropping:scenarios dropped:&dropped error:&error] && dropped == 1);
+    CHECK(fresh.entries.count == 0);
+}
+
 // Hangs: the watchdog killed a process while Burrow's loader was opening a
 // tweak. For SpringBoard the system writes a stackshot, not a crash report;
 // for an app, a crash report with code 0x8badf00d. What hung is known, so
@@ -1905,6 +1974,7 @@ int main(int argc, char **argv) {
         test_package_list_root(scratch);
         test_crash_log([dir stringByAppendingPathComponent:@"safemode-fixtures"],
                        [dir stringByAppendingPathComponent:@"safemode-dpkg"], scratch);
+        test_crash_log_restore([dir stringByAppendingPathComponent:@"safemode-fixtures"], scratch);
         test_crash_json([dir stringByAppendingPathComponent:@"safemode-fixtures"],
                         [dir stringByAppendingPathComponent:@"safemode-dpkg"], scratch);
         test_service([dir stringByAppendingPathComponent:@"safemode-fixtures"],

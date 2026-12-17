@@ -58,6 +58,23 @@ static NSError *crash_log_error(NSString *description) {
     return [self.reportsDirectory stringByAppendingPathComponent:name.lastPathComponent];
 }
 
+// Takes the log's lock, which burrowd and burrowctl take too: the file
+// descriptor to close, or -1.
+- (int)lock:(NSError **)error {
+    NSString *lock_path = [_directory stringByAppendingPathComponent:@"crashes.lock"];
+    int lock = open(lock_path.fileSystemRepresentation, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+    if (lock < 0 || flock(lock, LOCK_EX) != 0) {
+        if (lock >= 0) {
+            close(lock);
+        }
+        if (error) {
+            *error = crash_log_error([NSString stringWithFormat:@"cannot lock %@", lock_path]);
+        }
+        return -1;
+    }
+    return lock;
+}
+
 - (NSMutableArray *)readEntries {
     NSData *data = [NSData dataWithContentsOfFile:self.logPath];
     id log = data ? [NSPropertyListSerialization propertyListWithData:data
@@ -89,15 +106,8 @@ static NSError *crash_log_error(NSString *description) {
     if (![files fileExistsAtPath:_directory]) {
         return YES;
     }
-    NSString *lock_path = [_directory stringByAppendingPathComponent:@"crashes.lock"];
-    int lock = open(lock_path.fileSystemRepresentation, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
-    if (lock < 0 || flock(lock, LOCK_EX) != 0) {
-        if (lock >= 0) {
-            close(lock);
-        }
-        if (error) {
-            *error = crash_log_error([NSString stringWithFormat:@"cannot lock %@", lock_path]);
-        }
+    int lock = [self lock:error];
+    if (lock < 0) {
         return NO;
     }
     NSUInteger cleared = [self readEntries].count;
@@ -115,6 +125,110 @@ static NSError *crash_log_error(NSString *description) {
     close(lock);
     if (written && count) {
         *count = cleared;
+    }
+    return written;
+}
+
+- (BOOL)copyToDirectory:(NSString *)directory error:(NSError **)error {
+    NSFileManager *files = [NSFileManager defaultManager];
+    if ([files fileExistsAtPath:directory]) {
+        if (error) {
+            *error = crash_log_error([NSString stringWithFormat:@"%@ already exists", directory]);
+        }
+        return NO;
+    }
+    if (![files createDirectoryAtPath:_directory withIntermediateDirectories:YES attributes:nil error:error]) {
+        return NO;
+    }
+    int lock = [self lock:error];
+    if (lock < 0) {
+        return NO;
+    }
+    BOOL copied = [files copyItemAtPath:_directory toPath:directory error:error];
+    close(lock);
+    return copied;
+}
+
+- (BOOL)restoreCopyInDirectory:(NSString *)directory
+                      dropping:(BOOL (^)(NSDictionary *entry))drop
+                       dropped:(NSUInteger *)dropped
+                         error:(NSError **)error {
+    if (dropped) {
+        *dropped = 0;
+    }
+    NSFileManager *files = [NSFileManager defaultManager];
+    BOOL is_directory = NO;
+    if (![files fileExistsAtPath:directory isDirectory:&is_directory] || !is_directory) {
+        if (error) {
+            *error = crash_log_error([NSString stringWithFormat:@"there is no copy of the log in %@", directory]);
+        }
+        return NO;
+    }
+    if (![files createDirectoryAtPath:self.reportsDirectory withIntermediateDirectories:YES attributes:nil error:error]) {
+        return NO;
+    }
+    int lock = [self lock:error];
+    if (lock < 0) {
+        return NO;
+    }
+    BurrowCrashLog *earlier = [[BurrowCrashLog alloc] initWithDirectory:directory analyzer:_analyzer packages:nil];
+    NSMutableArray *kept = [earlier readEntries];
+    NSMutableSet *incidents = [NSMutableSet set];
+    for (NSDictionary *entry in kept) {
+        if (entry[BurrowCrashLogIncident]) {
+            [incidents addObject:entry[BurrowCrashLogIncident]];
+        }
+    }
+    NSUInteger forgotten = 0;
+    for (NSDictionary *entry in [self readEntries]) {
+        id incident = entry[BurrowCrashLogIncident];
+        if (incident ? [incidents containsObject:incident] : [kept containsObject:entry]) {
+            continue;
+        }
+        if (drop(entry)) {
+            forgotten++;
+            continue;
+        }
+        [kept addObject:entry];
+    }
+    // Oldest first, as the log keeps them, and no more than it keeps.
+    NSDate * (^date_of)(NSDictionary *) = ^NSDate *(NSDictionary *entry) {
+        id date = entry[BurrowCrashLogDate];
+        return [date isKindOfClass:[NSDate class]] ? date : [NSDate distantPast];
+    };
+    [kept sortWithOptions:NSSortStable
+          usingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+              return [date_of(a) compare:date_of(b)];
+          }];
+    while (kept.count > MAX(self.maximumEntries, (NSUInteger)1)) {
+        [kept removeObjectAtIndex:0];
+    }
+    // Copies that later entries pushed out come back from the earlier copy.
+    NSMutableSet<NSString *> *names = [NSMutableSet set];
+    for (NSDictionary *entry in kept) {
+        NSString *path = [self pathOfReportInEntry:entry];
+        [names addObject:path.lastPathComponent];
+        NSString *saved = [earlier pathOfReportInEntry:entry];
+        if (![files fileExistsAtPath:path] && [files fileExistsAtPath:saved]) {
+            [files copyItemAtPath:saved toPath:path error:NULL];
+        }
+    }
+    NSData *log = [NSPropertyListSerialization dataWithPropertyList:@{ @"Entries" : kept }
+                                                             format:NSPropertyListXMLFormat_v1_0
+                                                            options:0
+                                                              error:error];
+    BOOL written = log && [log writeToFile:self.logPath options:NSDataWritingAtomic error:error];
+    if (written) {
+        // Only the copies the log kept: nothing else lives in reports.
+        for (NSString *name in [files contentsOfDirectoryAtPath:self.reportsDirectory error:NULL]) {
+            if (![names containsObject:name]) {
+                [files removeItemAtPath:[self.reportsDirectory stringByAppendingPathComponent:name] error:NULL];
+            }
+        }
+    }
+    close(lock);
+    if (written && dropped) {
+        *dropped = forgotten;
     }
     return written;
 }
@@ -138,15 +252,8 @@ static NSError *crash_log_error(NSString *description) {
     if (![files createDirectoryAtPath:self.reportsDirectory withIntermediateDirectories:YES attributes:nil error:error]) {
         return NO;
     }
-    NSString *lock_path = [_directory stringByAppendingPathComponent:@"crashes.lock"];
-    int lock = open(lock_path.fileSystemRepresentation, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
-    if (lock < 0 || flock(lock, LOCK_EX) != 0) {
-        if (lock >= 0) {
-            close(lock);
-        }
-        if (error) {
-            *error = crash_log_error([NSString stringWithFormat:@"cannot lock %@", lock_path]);
-        }
+    int lock = [self lock:error];
+    if (lock < 0) {
         return NO;
     }
     BOOL recorded = [self recordLockedReport:report analysis:analysis data:data name:name entry:entry error:error];

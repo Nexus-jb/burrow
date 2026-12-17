@@ -256,6 +256,58 @@ static NSString *describe_action(BurrowSafeMode *safe_mode, NSString *process, N
     return self;
 }
 
+// burrowd logs the scenario programs' crashes like any other, and the log
+// keeps 50 entries. So the benchmark copies the log first and puts it back
+// when it ends: without its own crashes, and with the entries they pushed
+// out. The system's reports of the scenario programs go too, or burrowd
+// would log them again when it starts.
+- (NSString *)crashLogCopy {
+    return [self.paths.crashLogDirectory stringByAppendingString:@"-before-scenarios"];
+}
+
+- (BOOL)copyCrashLog {
+    if ([[NSFileManager defaultManager] fileExistsAtPath:self.crashLogCopy] && ![self restoreCrashLog]) {
+        return NO;
+    }
+    NSError *error = nil;
+    if (![self.log copyToDirectory:self.crashLogCopy error:&error]) {
+        fprintf(stderr, "burrow-scenarios: cannot copy the crash log: %s\n", error.localizedDescription.UTF8String);
+        return NO;
+    }
+    return YES;
+}
+
+- (BOOL)restoreCrashLog {
+    NSFileManager *files = [NSFileManager defaultManager];
+    if (![files fileExistsAtPath:self.crashLogCopy]) {
+        return YES;
+    }
+    for (NSString *directory in self.paths.reportDirectories) {
+        for (NSString *name in [files contentsOfDirectoryAtPath:directory error:NULL]) {
+            if ([name hasPrefix:@"scenario-"] && [name hasSuffix:@".ips"]) {
+                [files removeItemAtPath:[directory stringByAppendingPathComponent:name] error:NULL];
+            }
+        }
+    }
+    NSUInteger dropped = 0;
+    NSError *error = nil;
+    if (![self.log restoreCopyInDirectory:self.crashLogCopy
+                                 dropping:^BOOL(NSDictionary *entry) {
+                                     id process = entry[BurrowCrashLogProcess];
+                                     return [process isKindOfClass:[NSString class]] && [process hasPrefix:@"scenario-"];
+                                 }
+                                  dropped:&dropped
+                                    error:&error]) {
+        fprintf(stderr, "burrow-scenarios: cannot put the crash log back from %s: %s\n", self.crashLogCopy.UTF8String,
+                error.localizedDescription.UTF8String);
+        return NO;
+    }
+    [files removeItemAtPath:self.crashLogCopy error:NULL];
+    printf("The crash log is back as it was before the scenarios, without their %lu crashes.\n",
+           (unsigned long)dropped);
+    return YES;
+}
+
 // Seconds to wait before a run, while Safe Mode still counts an earlier
 // run's crashes of a scenario program: it counts crashes for 10 minutes.
 - (NSTimeInterval)waitBeforeRunning {
@@ -705,12 +757,17 @@ int main(int argc, char **argv) {
         }
         if (argc != 2 && argc != 3) {
             fprintf(stderr, "usage: burrow-scenarios <programs> [<details.json>]\n"
+                            "       burrow-scenarios --restore-crash-log\n"
                             "       burrow-scenarios --test <programs> <loader> <tweaks> <scratch>\n");
             return 2;
         }
         if (getuid() != 0) {
             fprintf(stderr, "burrow-scenarios: it turns tweaks back on between scenarios, so it needs root\n");
             return 1;
+        }
+        // After a run that was stopped before its end.
+        if (argc == 2 && strcmp(argv[1], "--restore-crash-log") == 0) {
+            return [[[DeviceSystem alloc] initWithPrograms:@""] restoreCrashLog] ? 0 : 1;
         }
         DeviceSystem *system = [[DeviceSystem alloc] initWithPrograms:@(argv[1])];
         NSTimeInterval wait = [system waitBeforeRunning];
@@ -720,6 +777,10 @@ int main(int argc, char **argv) {
                    ceil(wait / 60));
             return 1;
         }
-        return run_all(system, NO, argc == 3 ? @(argv[2]) : nil);
+        if (![system copyCrashLog]) {
+            return 1;
+        }
+        int status = run_all(system, NO, argc == 3 ? @(argv[2]) : nil);
+        return [system restoreCrashLog] ? status : 1;
     }
 }

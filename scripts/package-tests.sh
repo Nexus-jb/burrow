@@ -170,6 +170,9 @@ if [ "${1:-}" = scenarios ]; then
             done
         done
         [ -z "$installed" ] || dpkg -r $installed
+        # After a run that was stopped before its end, the crash log is
+        # still the benchmark's: put back the copy made before it.
+        "$scenarios/burrow-scenarios" --restore-crash-log || exit 1
         echo "The scenario tweaks are removed."
         exit 0
     fi
