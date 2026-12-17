@@ -174,6 +174,21 @@ static BOOL outside_images(BurrowCrashFrame *frame) {
     return @{ @"Reports" : @(_reports), @"Crashes" : @(_crashes), @"Directories" : [_directories copy] };
 }
 
+// Burrow's own tests crash programs on purpose through the tests' build of
+// the loader, and hand the reports to a Safe Mode and a crash log of their
+// own, with scratch settings. Such a crash is not the person's: burrowd
+// neither logs it nor counts it, so a test run leaves the crash log and
+// Safe Mode as they were. The tests' loader is never in a real process.
+static BOOL from_burrows_tests(BurrowCrashReport *report) {
+    for (BurrowCrashImage *image in report.images) {
+        NSString *name = image.name ?: image.path.lastPathComponent;
+        if ([name isEqualToString:@"BurrowLoaderTesting.dylib"]) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
 - (NSUInteger)scan {
     NSFileManager *files = [NSFileManager defaultManager];
     // Read the tweaks again each time: they change as packages come and go.
@@ -238,6 +253,9 @@ static BOOL outside_images(BurrowCrashFrame *frame) {
             }
             [_seen addObject:path];
             _reports++;
+            if (from_burrows_tests(report)) {
+                continue;
+            }
             // Hangs while Burrow's loader opened a tweak are handled as
             // crashes, but they are not Burrow's own crashes.
             if (!report.isCrash && !report.hungWhileLoading) {
