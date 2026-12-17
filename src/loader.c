@@ -15,9 +15,9 @@
 // installed, after the tweak managers and before the other tweaks: tweaks
 // built with the arm64e ABI from before iOS 14 crash without it. Without the
 // shim, it skips such tweaks in arm64e processes. It also skips, in arm64e
-// processes, a tweak whose arm64e Objective-C classes are not signed, which
-// would crash the process in the Objective-C runtime as it loads
-// (objc_signing.h).
+// processes, a tweak whose arm64e Objective-C metadata (its classes or
+// constant strings) is not signed, which would crash the process as it loads
+// or as it first uses a constant string (objc_signing.h).
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <dirent.h>
@@ -648,11 +648,12 @@ static void open_tweak(const char *directory, const char *name, bool old_abi_shi
         return;
     }
     // The Objective-C runtime authenticates each class's isa as dyld loads
-    // the tweak; an unsigned one crashes this process before the tweak runs.
-    if (burrow_arm64e_class_signing(path) == BURROW_CLASSES_UNSIGNED) {
+    // the tweak, and CoreFoundation a constant string's when it is used; an
+    // unsigned one crashes this process.
+    if (burrow_arm64e_objc_signing(path) == BURROW_OBJC_UNSIGNED) {
         os_log_error(OS_LOG_DEFAULT,
-                     "Burrow: %{public}s has arm64e Objective-C classes that are not signed, which crash the process "
-                     "as they load, so it is not loaded",
+                     "Burrow: %{public}s has arm64e Objective-C metadata that is not signed, which crashes the "
+                     "process, so it is not loaded",
                      name);
         return;
     }

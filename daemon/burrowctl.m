@@ -423,8 +423,8 @@ static int check(BurrowServicePaths *paths) {
     NSMutableArray<NSString *> *ranges = [NSMutableArray array];
     NSMutableArray<NSString *> *managers = [NSMutableArray array];
     NSMutableDictionary<NSString *, NSArray<NSString *> *> *oldLibraries = [NSMutableDictionary dictionary];
-    // Tweaks, and libraries they load, whose arm64e Objective-C classes are
-    // not signed (src/objc_signing.h).
+    // Tweaks, and libraries they load, whose arm64e Objective-C metadata
+    // (classes, constant strings) is not signed (src/objc_signing.h).
     NSMutableOrderedSet<NSString *> *unsignedClasses = [NSMutableOrderedSet orderedSet];
     // What the tweaks, and the libraries they load, take from the hooking
     // engine: each symbol and the tweaks that need it.
@@ -458,11 +458,11 @@ static int check(BurrowServicePaths *paths) {
                 }
             }
         }
-        if (burrow_arm64e_class_signing(tweakPath.fileSystemRepresentation) == BURROW_CLASSES_UNSIGNED) {
+        if (burrow_arm64e_objc_signing(tweakPath.fileSystemRepresentation) == BURROW_OBJC_UNSIGNED) {
             [unsignedClasses addObject:tweak];
         }
         for (NSString *library in libraries) {
-            if (burrow_arm64e_class_signing(library.fileSystemRepresentation) == BURROW_CLASSES_UNSIGNED) {
+            if (burrow_arm64e_objc_signing(library.fileSystemRepresentation) == BURROW_OBJC_UNSIGNED) {
                 [unsignedClasses addObject:[NSString stringWithFormat:@"%@ (used by %@)", library.lastPathComponent, tweak]];
             }
             if ([BurrowArm64eABI(library) isEqualToString:@"old"]) {
@@ -502,7 +502,7 @@ static int check(BurrowServicePaths *paths) {
                                ? [NSBundle bundleWithPath:[bundles stringByAppendingPathComponent:name]]
                                : nil;
         NSString *executable = bundle.executablePath;
-        if (executable && burrow_arm64e_class_signing(executable.fileSystemRepresentation) == BURROW_CLASSES_UNSIGNED) {
+        if (executable && burrow_arm64e_objc_signing(executable.fileSystemRepresentation) == BURROW_OBJC_UNSIGNED) {
             [unsignedBundles addObject:name.stringByDeletingPathExtension];
         }
     }
@@ -542,9 +542,9 @@ static int check(BurrowServicePaths *paths) {
         return 1;
     }
     if (unsignedClasses.count || unsignedBundles.count) {
-        print(@"Their arm64e Objective-C classes are not signed: they crash every arm64e process that loads them, as "
-              @"it starts or as their settings open. Their developers need to build them with a toolchain that "
-              @"signs Objective-C metadata, such as Xcode's.");
+        print(@"Their arm64e Objective-C metadata (classes or constant strings) is not signed: they crash every "
+              @"arm64e process that loads them, as it starts or as their settings open. Their developers need to "
+              @"build them with a toolchain that signs Objective-C metadata, such as Xcode's.");
         return 1;
     }
     return 0;
