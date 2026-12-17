@@ -273,19 +273,29 @@ static int loaded(NSString *name, NSString *tweakDirectory) {
         print([NSString stringWithFormat:@"  engine: %@", engine]);
         print([NSString stringWithFormat:@"  tweaks (%lu): %@", (unsigned long)tweaks.count,
                                          tweaks.count ? [tweaks componentsJoinedByString:@", "] : @"none"]);
-        // The jailbreak's other files in the process, in the jailbreak root.
+        // The jailbreak's other code in the process, in the jailbreak root.
+        // Its images, fonts and other data files are only counted: UIKit
+        // maps every picture of a theme it draws.
         NSMutableArray<NSString *> *others = [NSMutableArray array];
+        NSUInteger data_files = 0;
         for (NSString *file in files) {
             if ([file containsString:@"/TweakInject/"] || links[file]) {
                 continue;
             }
             NSString *shown = BurrowDisplayPath(file);
-            if (shown) {
+            if (!shown) {
+                continue;
+            }
+            if (BurrowIsMachO(file)) {
                 [others addObject:shown];
+            } else {
+                data_files++;
             }
         }
-        print([NSString stringWithFormat:@"  other jailbreak files (%lu): %@", (unsigned long)others.count,
+        print([NSString stringWithFormat:@"  other jailbreak code (%lu): %@", (unsigned long)others.count,
                                          others.count ? [others componentsJoinedByString:@", "] : @"none"]);
+        print([NSString stringWithFormat:@"  jailbreak data files: %lu (images, fonts and the like)",
+                                         (unsigned long)data_files]);
     }
     return status;
 }

@@ -1642,6 +1642,13 @@ static void test_inspect(NSString *scratch) {
     NSString *fat_path = [scratch stringByAppendingPathComponent:@"abi-fat.dylib"];
     [[NSData dataWithBytes:fat length:sizeof fat] writeToFile:fat_path atomically:YES];
     CHECK([BurrowArm64eABI(fat_path) isEqualToString:@"old"]);
+    CHECK(BurrowIsMachO(fat_path) && BurrowIsMachO(tweak) && BurrowIsMachO(NSBundle.mainBundle.executablePath));
+    NSString *picture = [scratch stringByAppendingPathComponent:@"picture.png"];
+    [[NSData dataWithBytes:"\x89PNG\r\n\x1a\n" length:8] writeToFile:picture atomically:YES];
+    NSString *tiny = [scratch stringByAppendingPathComponent:@"tiny"];
+    [[NSData dataWithBytes:"\xcf\xfa" length:2] writeToFile:tiny atomically:YES];
+    CHECK(!BurrowIsMachO(picture) && !BurrowIsMachO(tiny));
+    CHECK(!BurrowIsMachO([scratch stringByAppendingPathComponent:@"none"]));
 
     NSString *name = NSProcessInfo.processInfo.processName;
     CHECK([BurrowProcessesNamed(name.length > 16 ? [name substringToIndex:16] : name) containsObject:@(getpid())]);
