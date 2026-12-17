@@ -93,17 +93,25 @@ NSDictionary *BurrowCrashJSONEntry(NSDictionary *entry, BurrowCrashReport *repor
     };
 }
 
-NSArray<NSDictionary *> *BurrowCrashJSONEntries(BurrowCrashLog *log, NSUInteger limit) {
+static NSArray<NSDictionary *> *json_entries(BurrowCrashLog *log, NSUInteger limit, BOOL suspected) {
     NSMutableArray<NSDictionary *> *list = [NSMutableArray array];
     for (NSDictionary *entry in log.entries.reverseObjectEnumerator) {
         if (list.count == limit) {
             break;
         }
-        if (![entry[BurrowCrashLogTweak] isKindOfClass:[NSString class]]) {
+        if ([entry[BurrowCrashLogTweak] isKindOfClass:[NSString class]] != suspected) {
             continue;
         }
         BurrowCrashReport *report = [BurrowCrashReport reportWithContentsOfFile:[log pathOfReportInEntry:entry] error:NULL];
         [list addObject:BurrowCrashJSONEntry(entry, report)];
     }
     return list;
+}
+
+NSArray<NSDictionary *> *BurrowCrashJSONEntries(BurrowCrashLog *log, NSUInteger limit) {
+    return json_entries(log, limit, YES);
+}
+
+NSArray<NSDictionary *> *BurrowCrashJSONEntriesWithoutSuspect(BurrowCrashLog *log, NSUInteger limit) {
+    return json_entries(log, limit, NO);
 }
