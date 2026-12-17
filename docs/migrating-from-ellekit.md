@@ -25,10 +25,12 @@ developers.
   - tweaks whose filters give two `CoreFoundationVersion` numbers, which
     neither ElleKit nor Burrow loads;
   - tweaks, the libraries they load, and settings bundles whose arm64e
-    Objective-C classes are not signed. The arm64e ABI signs each class's
-    `isa` pointer, and the Objective-C runtime checks it while dyld loads
-    the library, so such a file crashes every arm64e process that loads it,
-    under any loader, before any of its code runs.
+    Objective-C metadata is not signed. The arm64e ABI signs the `isa`
+    pointer of each class and constant string (`@"..."`). The Objective-C
+    runtime checks a class's while dyld loads the library, and
+    CoreFoundation a string's when it is used, so such a file crashes every
+    arm64e process that loads it, under any loader. Burrow's loader skips
+    such a tweak in arm64e processes.
 
 ## 1. Switch the tweak loader
 

@@ -1,18 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Whether a library's arm64e Objective-C classes are signed.
+// Whether a library's arm64e Objective-C metadata is signed.
 //
-// On arm64e the compiler signs the isa pointer of every class it emits (key
-// DA, address diversity, discriminator 0x6AE1), and the Objective-C runtime
-// authenticates it as it reads the class, while dyld loads the library. A
-// toolchain that builds arm64e code without signing that metadata makes a
-// library that crashes every arm64e process loading it, in readClass, before
-// any of its code runs.
+// On arm64e the compiler signs the isa pointer of every class and constant
+// string (@"...") it emits (key DA, address diversity, discriminator 0x6AE1),
+// and the Objective-C runtime and CoreFoundation authenticate it before using
+// the object. A toolchain that builds arm64e code without signing that
+// metadata makes a library that crashes every arm64e process loading it: in
+// readClass, as dyld loads it, for a class; at the first message that takes a
+// constant string, for a string, often in the library's own initializer.
 //
 // It reads only the file, with a few small reads, and only what it can
-// follow: the arm64e slice with the new ABI, its __objc_classlist, and the
-// chained fixups of the arm64e pointer formats. Anything else is "unknown".
-// Plain C, so that the loader can use it too.
+// follow: the arm64e slice with the new ABI, its __objc_classlist and
+// __cfstring sections, and the chained fixups of the arm64e pointer formats.
+// Anything else is "unknown". Plain C, so that the loader can use it too.
 
 #ifndef BURROW_OBJC_SIGNING_H
 #define BURROW_OBJC_SIGNING_H
@@ -24,17 +25,18 @@
 #include <string.h>
 #include <unistd.h>
 
-enum burrow_class_signing {
-    // No arm64e slice, no classes, or a layout this does not follow.
-    BURROW_CLASSES_UNKNOWN,
-    BURROW_CLASSES_SIGNED,
-    // At least one class's isa pointer is not signed.
-    BURROW_CLASSES_UNSIGNED,
+enum burrow_objc_signing {
+    // No arm64e slice, no classes or constant strings, or a layout this does
+    // not follow.
+    BURROW_OBJC_UNKNOWN,
+    BURROW_OBJC_SIGNED,
+    // At least one class's or constant string's isa pointer is not signed.
+    BURROW_OBJC_UNSIGNED,
 };
 
 enum {
     BURROW_SIGNING_MAX_SEGMENTS = 16,
-    BURROW_SIGNING_MAX_CLASSES = 32,
+    BURROW_SIGNING_MAX_OBJECTS = 32,
     BURROW_SIGNING_MAX_PAGE = 16384,
     BURROW_SIGNING_MAX_COMMANDS = 1 << 20,
     BURROW_SIGNING_MAX_FIXUPS = 4 << 20,
@@ -213,22 +215,22 @@ static inline bool burrow_signing_load_fixups(struct burrow_signing_image *image
     return true;
 }
 
-static inline enum burrow_class_signing burrow_signing_of_slice(struct burrow_signing_image *image) {
+static inline enum burrow_objc_signing burrow_signing_of_slice(struct burrow_signing_image *image) {
     uint8_t header[32];
     if (!burrow_signing_read(image->fd, image->slice, header, sizeof header) ||
         burrow_signing_u32(header) != 0xfeedfacf) {
-        return BURROW_CLASSES_UNKNOWN;
+        return BURROW_OBJC_UNKNOWN;
     }
     uint32_t ncmds = burrow_signing_u32(header + 16), sizeofcmds = burrow_signing_u32(header + 20);
     if (!sizeofcmds || sizeofcmds > BURROW_SIGNING_MAX_COMMANDS) {
-        return BURROW_CLASSES_UNKNOWN;
+        return BURROW_OBJC_UNKNOWN;
     }
     uint8_t *commands = malloc(sizeofcmds);
     if (!commands) {
-        return BURROW_CLASSES_UNKNOWN;
+        return BURROW_OBJC_UNKNOWN;
     }
-    enum burrow_class_signing result = BURROW_CLASSES_UNKNOWN;
-    uint64_t list = 0, list_size = 0;
+    enum burrow_objc_signing result = BURROW_OBJC_UNKNOWN;
+    uint64_t list = 0, list_size = 0, strings = 0, strings_size = 0;
     uint32_t fixups_offset = 0, fixups_size = 0;
     bool base_found = false;
     if (!burrow_signing_read(image->fd, image->slice + sizeof header, commands, sizeofcmds)) {
@@ -266,6 +268,9 @@ static inline enum burrow_class_signing burrow_signing_of_slice(struct burrow_si
                 if (!strncmp((const char *)section, "__objc_classlist", 16)) {
                     list = burrow_signing_u64(section + 32);
                     list_size = burrow_signing_u64(section + 40);
+                } else if (!strncmp((const char *)section, "__cfstring", 16)) {
+                    strings = burrow_signing_u64(section + 32);
+                    strings_size = burrow_signing_u64(section + 40);
                 }
             }
         } else if (cmd == 0x80000034 && cmdsize >= 16) {  // LC_DYLD_CHAINED_FIXUPS
@@ -274,7 +279,7 @@ static inline enum burrow_class_signing burrow_signing_of_slice(struct burrow_si
         }
         at += cmdsize;
     }
-    if (!base_found || !list_size || !fixups_size || fixups_size > BURROW_SIGNING_MAX_FIXUPS) {
+    if (!base_found || (!list_size && !strings_size) || !fixups_size || fixups_size > BURROW_SIGNING_MAX_FIXUPS) {
         goto done;
     }
     uint8_t *fixups = malloc(fixups_size);
@@ -288,7 +293,7 @@ static inline enum burrow_class_signing burrow_signing_of_slice(struct burrow_si
     if (burrow_signing_read(image->fd, image->slice + fixups_offset, fixups, fixups_size) &&
         burrow_signing_load_fixups(image)) {
         uint32_t signed_count = 0, unsigned_count = 0;
-        uint64_t classes = list_size / 8 < BURROW_SIGNING_MAX_CLASSES ? list_size / 8 : BURROW_SIGNING_MAX_CLASSES;
+        uint64_t classes = list_size / 8 < BURROW_SIGNING_MAX_OBJECTS ? list_size / 8 : BURROW_SIGNING_MAX_OBJECTS;
         for (uint64_t j = 0; j < classes; j++) {
             uint64_t entry, isa;
             uint32_t segment;
@@ -308,7 +313,21 @@ static inline enum burrow_class_signing burrow_signing_of_slice(struct burrow_si
                 unsigned_count++;
             }
         }
-        result = unsigned_count ? BURROW_CLASSES_UNSIGNED : signed_count ? BURROW_CLASSES_SIGNED : BURROW_CLASSES_UNKNOWN;
+        // A constant string is 32 bytes, its isa first: a bind to
+        // __CFConstantStringClassReference.
+        uint64_t constants = strings_size / 32 < BURROW_SIGNING_MAX_OBJECTS ? strings_size / 32 : BURROW_SIGNING_MAX_OBJECTS;
+        for (uint64_t j = 0; j < constants; j++) {
+            uint64_t isa;
+            if (!burrow_signing_fixup(image, strings + 32 * j, &isa)) {
+                continue;
+            }
+            if (isa >> 63) {
+                signed_count++;
+            } else {
+                unsigned_count++;
+            }
+        }
+        result = unsigned_count ? BURROW_OBJC_UNSIGNED : signed_count ? BURROW_OBJC_SIGNED : BURROW_OBJC_UNKNOWN;
     }
     free(fixups);
     free(image->page);
@@ -319,12 +338,12 @@ done:
     return result;
 }
 
-// The signing of a library's arm64e classes, from its arm64e slice with the
-// new ABI (the slice an arm64e process loads).
-static inline enum burrow_class_signing burrow_arm64e_class_signing(const char *path) {
+// The signing of a library's arm64e Objective-C metadata, from its arm64e
+// slice with the new ABI (the slice an arm64e process loads).
+static inline enum burrow_objc_signing burrow_arm64e_objc_signing(const char *path) {
     int fd = open(path, O_RDONLY | O_CLOEXEC);
     if (fd < 0) {
-        return BURROW_CLASSES_UNKNOWN;
+        return BURROW_OBJC_UNKNOWN;
     }
     struct burrow_signing_image image;
     memset(&image, 0, sizeof image);
@@ -348,7 +367,7 @@ static inline enum burrow_class_signing burrow_arm64e_class_signing(const char *
             }
         }
     }
-    enum burrow_class_signing result = found ? burrow_signing_of_slice(&image) : BURROW_CLASSES_UNKNOWN;
+    enum burrow_objc_signing result = found ? burrow_signing_of_slice(&image) : BURROW_OBJC_UNKNOWN;
     close(fd);
     return result;
 }

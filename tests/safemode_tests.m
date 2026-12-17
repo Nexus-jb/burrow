@@ -1666,28 +1666,35 @@ static void test_inspect(NSString *scratch) {
 // A thin arm64e library with two classes, laid out as a linker does: the
 // class list in __DATA_CONST, the classes in __DATA, and chained fixups in
 // the given pointer format for both. Each class's isa is an authenticated
-// rebase with the arm64e ABI's key and discriminator, or a plain one.
-static NSMutableData *arm64e_classes(BOOL signed_isa, uint16_t format, const char *list_name) {
+// rebase with the arm64e ABI's key and discriminator, or a plain one. With
+// string set, __DATA also holds a constant string whose isa, a bind to
+// __CFConstantStringClassReference, is signed (1) or not (2).
+static NSMutableData *arm64e_objc(BOOL signed_isa, uint16_t format, const char *list_name, int string) {
     NSMutableData *data = [NSMutableData dataWithLength:0xc000 + 96];
     uint8_t *bytes = data.mutableBytes;
-    struct mach_header_64 header = { MH_MAGIC_64, CPU_TYPE_ARM64, (cpu_subtype_t)0x80000002, MH_DYLIB, 4, 392, 0, 0 };
+    struct mach_header_64 header = { MH_MAGIC_64, CPU_TYPE_ARM64, (cpu_subtype_t)0x80000002, MH_DYLIB, 4, 472, 0, 0 };
     memcpy(bytes, &header, sizeof header);
     uint32_t at = sizeof header;
     struct {
-        const char *name, *section;
-        uint64_t address;
-        uint64_t size;
-    } segments[3] = { { "__TEXT", NULL, 0, 0 }, { "__DATA_CONST", list_name, 0x4000, 16 }, { "__DATA", "__objc_data", 0x8000, 0x50 } };
+        const char *name, *sections[2];
+        uint64_t address, addresses[2], sizes[2];
+    } segments[3] = {
+        { "__TEXT", { NULL, NULL }, 0, { 0, 0 }, { 0, 0 } },
+        { "__DATA_CONST", { list_name, NULL }, 0x4000, { 0x4000, 0 }, { 16, 0 } },
+        { "__DATA", { "__objc_data", "__cfstring" }, 0x8000, { 0x8000, 0x8100 }, { 0x50, string ? 32 : 0 } },
+    };
     for (int i = 0; i < 3; i++) {
-        struct segment_command_64 segment = { LC_SEGMENT_64, 72, { 0 }, segments[i].address, 0x4000, segments[i].address, 0x4000,
-                                              i ? 3 : 5, i ? 3 : 5, segments[i].section ? 1 : 0, 0 };
+        uint32_t count = segments[i].sections[1] ? 2 : segments[i].sections[0] ? 1 : 0;
+        struct segment_command_64 segment = { LC_SEGMENT_64, 72 + 80 * count, { 0 }, segments[i].address, 0x4000,
+                                              segments[i].address, 0x4000, i ? 3 : 5, i ? 3 : 5, count, 0 };
         strncpy(segment.segname, segments[i].name, sizeof segment.segname);
-        if (segments[i].section) {
-            segment.cmdsize += sizeof(struct section_64);
-            struct section_64 section = { { 0 }, { 0 }, segments[i].address, segments[i].size, (uint32_t)segments[i].address, 3, 0, 0, 0, 0, 0, 0 };
-            memcpy(section.sectname, segments[i].section, strlen(segments[i].section) < 16 ? strlen(segments[i].section) : 16);
+        for (uint32_t k = 0; k < count; k++) {
+            const char *name = segments[i].sections[k];
+            struct section_64 section = { { 0 }, { 0 }, segments[i].addresses[k], segments[i].sizes[k],
+                                          (uint32_t)segments[i].addresses[k], 3, 0, 0, 0, 0, 0, 0 };
+            memcpy(section.sectname, name, strlen(name) < 16 ? strlen(name) : 16);
             strncpy(section.segname, segments[i].name, sizeof section.segname);
-            memcpy(bytes + at + sizeof segment, &section, sizeof section);
+            memcpy(bytes + at + sizeof segment + 80 * k, &section, sizeof section);
         }
         memcpy(bytes + at, &segment, sizeof segment);
         at += segment.cmdsize;
@@ -1697,14 +1704,23 @@ static NSMutableData *arm64e_classes(BOOL signed_isa, uint16_t format, const cha
     // The class list: two plain rebases, to the classes at 0x8000 and 0x8028.
     uint64_t entries[2] = { 0x8000 | 1ULL << 51, 0x8028 };
     memcpy(bytes + 0x4000, entries, sizeof entries);
-    // Each class's isa, to its metaclass; the next one is 5 words further.
-    uint64_t targets[2] = { 0x8050, 0x8078 }, next[2] = { 5, 0 };
+    // Each class's isa, to its metaclass; the next one is 5 words further,
+    // then the string's 27 words further.
+    uint64_t targets[2] = { 0x8050, 0x8078 }, next[2] = { 5, string ? 27 : 0 };
     for (int i = 0; i < 2; i++) {
         uint64_t raw = targets[i] | next[i] << 51;
         if (signed_isa) {
             raw |= 0x6ae1ULL << 32 | 1ULL << 48 | 2ULL << 49 | 1ULL << 63;
         }
         memcpy(bytes + 0x8000 + 0x28 * i, &raw, sizeof raw);
+    }
+    if (string) {
+        // A bind to the first import, the last fixup of the chain.
+        uint64_t raw = 1ULL << 62;
+        if (string == 1) {
+            raw |= 0x6ae1ULL << 32 | 1ULL << 48 | 2ULL << 49 | 1ULL << 63;
+        }
+        memcpy(bytes + 0x8100, &raw, sizeof raw);
     }
     // The fixups: a header, the starts in the image (three segments, none
     // for __TEXT) and the starts in each data segment, one page each.
@@ -1728,34 +1744,44 @@ static NSMutableData *arm64e_classes(BOOL signed_isa, uint16_t format, const cha
     return data;
 }
 
-static enum burrow_class_signing class_signing(NSString *scratch, NSString *name, NSData *data) {
+static enum burrow_objc_signing class_signing(NSString *scratch, NSString *name, NSData *data) {
     NSString *path = [scratch stringByAppendingPathComponent:name];
     [data writeToFile:path atomically:YES];
-    return burrow_arm64e_class_signing(path.fileSystemRepresentation);
+    return burrow_arm64e_objc_signing(path.fileSystemRepresentation);
 }
 
-// A library whose arm64e classes are not signed crashes every arm64e process
-// that loads it, in readClass; burrowctl check names it.
+// A library whose arm64e classes or constant strings are not signed crashes
+// every arm64e process that loads it; burrowctl check names it, and the
+// loader skips it.
 static void test_class_signing(NSString *scratch) {
-    CHECK(class_signing(scratch, @"signed.dylib", arm64e_classes(YES, 12, "__objc_classlist")) == BURROW_CLASSES_SIGNED);
-    CHECK(class_signing(scratch, @"unsigned.dylib", arm64e_classes(NO, 12, "__objc_classlist")) == BURROW_CLASSES_UNSIGNED);
+    CHECK(class_signing(scratch, @"signed.dylib", arm64e_objc(YES, 12, "__objc_classlist", 0)) == BURROW_OBJC_SIGNED);
+    CHECK(class_signing(scratch, @"unsigned.dylib", arm64e_objc(NO, 12, "__objc_classlist", 0)) == BURROW_OBJC_UNSIGNED);
     // DYLD_CHAINED_PTR_ARM64E and DYLD_CHAINED_PTR_ARM64E_USERLAND too; not
     // DYLD_CHAINED_PTR_64, which is no arm64e format.
-    CHECK(class_signing(scratch, @"arm64e-format.dylib", arm64e_classes(NO, 1, "__objc_classlist")) == BURROW_CLASSES_UNSIGNED);
-    CHECK(class_signing(scratch, @"userland.dylib", arm64e_classes(NO, 9, "__objc_classlist")) == BURROW_CLASSES_UNSIGNED);
-    CHECK(class_signing(scratch, @"format-64.dylib", arm64e_classes(NO, 2, "__objc_classlist")) == BURROW_CLASSES_UNKNOWN);
-    CHECK(class_signing(scratch, @"no-classes.dylib", arm64e_classes(NO, 12, "__objc_catlist")) == BURROW_CLASSES_UNKNOWN);
+    CHECK(class_signing(scratch, @"arm64e-format.dylib", arm64e_objc(NO, 1, "__objc_classlist", 0)) == BURROW_OBJC_UNSIGNED);
+    CHECK(class_signing(scratch, @"userland.dylib", arm64e_objc(NO, 9, "__objc_classlist", 0)) == BURROW_OBJC_UNSIGNED);
+    CHECK(class_signing(scratch, @"format-64.dylib", arm64e_objc(NO, 2, "__objc_classlist", 0)) == BURROW_OBJC_UNKNOWN);
+    CHECK(class_signing(scratch, @"no-classes.dylib", arm64e_objc(NO, 12, "__objc_catlist", 0)) == BURROW_OBJC_UNKNOWN);
+    // Constant strings: signed classes with an unsigned string, as a
+    // toolchain that signs only classes leaves them, are unsigned; so is an
+    // unsigned string with no classes.
+    CHECK(class_signing(scratch, @"strings.dylib", arm64e_objc(YES, 12, "__objc_classlist", 1)) == BURROW_OBJC_SIGNED);
+    CHECK(class_signing(scratch, @"unsigned-string.dylib", arm64e_objc(YES, 12, "__objc_classlist", 2)) ==
+          BURROW_OBJC_UNSIGNED);
+    CHECK(class_signing(scratch, @"only-string.dylib", arm64e_objc(NO, 12, "__objc_catlist", 2)) == BURROW_OBJC_UNSIGNED);
+    CHECK(class_signing(scratch, @"only-signed-string.dylib", arm64e_objc(NO, 12, "__objc_catlist", 1)) ==
+          BURROW_OBJC_SIGNED);
 
     // Only the arm64e slice with the new ABI counts: an arm64 library, or one
     // with the old ABI, is unknown.
-    NSMutableData *arm64 = arm64e_classes(NO, 12, "__objc_classlist");
+    NSMutableData *arm64 = arm64e_objc(NO, 12, "__objc_classlist", 0);
     uint32_t subtypes[2] = { 0, 2 };
     for (int i = 0; i < 2; i++) {
         memcpy((uint8_t *)arm64.mutableBytes + 8, &subtypes[i], 4);
-        CHECK(class_signing(scratch, @"other-slice.dylib", arm64) == BURROW_CLASSES_UNKNOWN);
+        CHECK(class_signing(scratch, @"other-slice.dylib", arm64) == BURROW_OBJC_UNKNOWN);
     }
     // A fat file: an arm64 slice, then the arm64e slice with unsigned classes.
-    NSData *thin = arm64e_classes(NO, 12, "__objc_classlist");
+    NSData *thin = arm64e_objc(NO, 12, "__objc_classlist", 0);
     NSMutableData *fat = [NSMutableData dataWithLength:0x14000 + thin.length];
     uint32_t fat_words[12] = { OSSwapHostToBigInt32(FAT_MAGIC), OSSwapHostToBigInt32(2),
                                OSSwapHostToBigInt32(CPU_TYPE_ARM64), 0, OSSwapHostToBigInt32(0x4000),
@@ -1766,26 +1792,26 @@ static void test_class_signing(NSString *scratch) {
     memcpy(fat.mutableBytes, fat_words, sizeof fat_words);
     memcpy((uint8_t *)fat.mutableBytes + 0x4000, arm64.bytes, arm64.length);
     memcpy((uint8_t *)fat.mutableBytes + 0x14000, thin.bytes, thin.length);
-    CHECK(class_signing(scratch, @"fat.dylib", fat) == BURROW_CLASSES_UNSIGNED);
+    CHECK(class_signing(scratch, @"fat.dylib", fat) == BURROW_OBJC_UNSIGNED);
 
     // What cannot be followed is unknown: a page with no fixups, a cut file,
     // a missing one.
-    NSMutableData *no_starts = arm64e_classes(NO, 12, "__objc_classlist");
+    NSMutableData *no_starts = arm64e_objc(NO, 12, "__objc_classlist", 0);
     uint16_t none = 0xffff;
     memcpy((uint8_t *)no_starts.mutableBytes + 0xc000 + 32 + 40 + 22, &none, 2);
-    CHECK(class_signing(scratch, @"no-starts.dylib", no_starts) == BURROW_CLASSES_UNKNOWN);
-    NSData *cut = [arm64e_classes(NO, 12, "__objc_classlist") subdataWithRange:NSMakeRange(0, 0xc000 + 40)];
-    CHECK(class_signing(scratch, @"cut.dylib", cut) == BURROW_CLASSES_UNKNOWN);
-    CHECK(burrow_arm64e_class_signing([scratch stringByAppendingPathComponent:@"missing.dylib"].fileSystemRepresentation) ==
-          BURROW_CLASSES_UNKNOWN);
+    CHECK(class_signing(scratch, @"no-starts.dylib", no_starts) == BURROW_OBJC_UNKNOWN);
+    NSData *cut = [arm64e_objc(NO, 12, "__objc_classlist", 0) subdataWithRange:NSMakeRange(0, 0xc000 + 40)];
+    CHECK(class_signing(scratch, @"cut.dylib", cut) == BURROW_OBJC_UNKNOWN);
+    CHECK(burrow_arm64e_objc_signing([scratch stringByAppendingPathComponent:@"missing.dylib"].fileSystemRepresentation) ==
+          BURROW_OBJC_UNKNOWN);
 
     // This program's own classes, as the compiler emitted them: signed in an
     // arm64e build; an arm64 build has no arm64e slice.
-    enum burrow_class_signing own = burrow_arm64e_class_signing(NSBundle.mainBundle.executablePath.fileSystemRepresentation);
+    enum burrow_objc_signing own = burrow_arm64e_objc_signing(NSBundle.mainBundle.executablePath.fileSystemRepresentation);
 #if defined(__arm64e__)
-    CHECK(own == BURROW_CLASSES_SIGNED);
+    CHECK(own == BURROW_OBJC_SIGNED);
 #else
-    CHECK(own == BURROW_CLASSES_UNKNOWN);
+    CHECK(own == BURROW_OBJC_UNKNOWN);
 #endif
 }
 
