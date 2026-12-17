@@ -173,7 +173,8 @@ static NSUUID *uuid_value(NSDictionary *dictionary, NSString *key) {
     report.exceptionSubtype = string_value(exception, @"subtype");
     // The first code of an EXC_BAD_ACCESS; EXC_ARM_PAC_FAIL is 0x105. A
     // report without its raw codes still names it in its subtype.
-    NSNumber *code = typed(typed(exception[@"rawCodes"], [NSArray class]).firstObject, [NSNumber class]);
+    NSArray *codes = typed(exception[@"rawCodes"], [NSArray class]);
+    NSNumber *code = typed(codes.firstObject, [NSNumber class]);
     report.isPointerAuthenticationFailure =
         [report.exceptionType isEqualToString:@"EXC_BAD_ACCESS"] &&
         (code ? code.unsignedLongLongValue == 0x105 : [report.exceptionSubtype hasPrefix:@"UNKNOWN_0x105"]);
