@@ -53,6 +53,20 @@ extern NSString *const BurrowCrashLogIncident;
 // not logged again. Sets *count to how many entries went.
 - (BOOL)clearEntries:(NSUInteger *_Nullable)count error:(NSError **)error;
 
+// Copies the log, with its copies of crash reports, to directory, which
+// must not exist yet, as they are at one moment.
+- (BOOL)copyToDirectory:(NSString *)directory error:(NSError **)error;
+
+// Puts the log back as a copy made by copyToDirectory: holds it, with the
+// copies of the crash reports that later entries pushed out, and keeps the
+// entries recorded since then unless drop returns YES for them; those go,
+// with their copies. Sets *dropped to how many went. The scenario benchmark
+// uses it so that its crashes neither stay in the log nor push out others.
+- (BOOL)restoreCopyInDirectory:(NSString *)directory
+                      dropping:(BOOL (^)(NSDictionary *entry))drop
+                       dropped:(NSUInteger *_Nullable)dropped
+                         error:(NSError **)error;
+
 // Where the copy of an entry's crash report is.
 - (NSString *)pathOfReportInEntry:(NSDictionary *)entry;
 
