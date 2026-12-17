@@ -159,7 +159,8 @@ static NSString *location_of(BurrowCrashFrame *frame) {
 static BOOL crashed_in_loader(BurrowCrashReport *report) {
     for (BurrowCrashFrame *frame in report.crashedThreadFrames) {
         NSString *name = frame.image.name ?: frame.image.path.lastPathComponent;
-        if ([name isEqualToString:@"BurrowLoader.dylib"]) {
+        // Burrow's loader, or the build of it that the tests load.
+        if ([name isEqualToString:@"BurrowLoader.dylib"] || [name isEqualToString:@"BurrowLoaderTesting.dylib"]) {
             return YES;
         }
     }

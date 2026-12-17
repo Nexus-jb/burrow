@@ -1710,7 +1710,9 @@ static void crash_once_and_check(BurrowSafeMode *safe_mode, BurrowCrashLog *log,
         CHECK([event[BurrowSafeModeEventTweak] isEqualToString:tweak]);
         NSString *reason = event[BurrowSafeModeEventReason];
         CHECK([reason hasPrefix:@"crashed 3 times within 10 minutes, each time "]);
-        CHECK([reason containsString:[tweak stringByAppendingString:@".dylib"]]);
+        // The tweak is named: where it crashed in its own code, or as the
+        // one being loaded when nothing of it is on the stack.
+        CHECK([reason containsString:tweak]);
         if (report.uncaughtExceptionName) {
             CHECK([reason containsString:report.uncaughtExceptionName]);
         }
