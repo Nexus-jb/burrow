@@ -11,6 +11,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy) NSArray<NSString *> *reportDirectories;
 // Each directory under every path a crash report may use for it.
 @property (nonatomic, copy) NSArray<NSString *> *tweakDirectories;
+// Where the tweaks' filters are read, to name the tweaks a crashed process
+// loaded with no code on its stack: the first tweak directory unless set.
+@property (nonatomic, copy, nullable) NSString *filterDirectory;
 @property (nonatomic, copy) NSArray<NSString *> *jailbreakRoots;
 @property (nonatomic, copy) NSString *dpkgDirectory;
 // What the paths in dpkg's file lists are written from: empty when they are
