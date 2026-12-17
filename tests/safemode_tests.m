@@ -156,6 +156,17 @@ static void test_fixtures(NSString *fixtures, NSString *scratch) {
     CHECK([BurrowCrashReport reportWithContentsOfFile:malformed error:NULL] == nil);
     CHECK(segv.burrowLoadingTweak == nil);
     CHECK(!segv.isWatchdogKill && segv.terminationCode == nil);
+    CHECK(!segv.isPointerAuthenticationFailure);
+
+    // A pointer authentication failure: EXC_BAD_ACCESS with code 0x105,
+    // which the report calls UNKNOWN_0x105.
+    BurrowCrashReport *pac = fixture(fixtures, @"pac-fail.ips");
+    CHECK(pac.isPointerAuthenticationFailure && [pac.signalName isEqualToString:@"SIGBUS"]);
+    BurrowCrashAnalysis *pac_analysis = [[[BurrowCrashAnalyzer alloc]
+        initWithTweakDirectories:@[ @"/var/jb/usr/lib/TweakInject", [RealRoot stringByAppendingString:@"/usr/lib/TweakInject"] ]
+                  jailbreakRoots:@[ @"/var/jb", RealRoot ]] analyzeReport:pac];
+    CHECK([pac_analysis.culprit isEqualToString:@"Foo"]);
+    CHECK([pac_analysis.reason hasPrefix:@"EXC_BAD_ACCESS (SIGBUS, pointer authentication failure) in Foo.dylib"]);
 
     // A watchdog kill: no thread marked, the main thread stuck under a tweak.
     BurrowCrashReport *watchdog = fixture(fixtures, @"watchdog.ips");
@@ -192,7 +203,7 @@ static void test_fixtures(NSString *fixtures, NSString *scratch) {
     CHECK([loading.tweaks isEqualToArray:@[ @"Gamma" ]]);
     CHECK([loading.culprit isEqualToString:@"Gamma"]);
     CHECK([loading.tweakPaths[@"Gamma"] isEqualToString:@"/var/jb/usr/lib/TweakInject/Gamma.dylib"]);
-    CHECK([loading.reason isEqualToString:@"EXC_BAD_ACCESS (SIGBUS) while Gamma was being loaded in dyld "
+    CHECK([loading.reason isEqualToString:@"EXC_BAD_ACCESS (SIGBUS, pointer authentication failure) while Gamma was being loaded in dyld "
                                           @"(dyld4::APIs::dlopen_from(char const*, int, void*) + 8)"]);
 
     // An exception thrown by a tweak's initializer, as dyld on macOS 27

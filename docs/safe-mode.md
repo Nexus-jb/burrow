@@ -224,6 +224,13 @@ an uncaught exception only rethrows it from the run loop
 (`CFRunLoopRunSpecific`), the same for every exception, so two different
 bugs would read alike there.
 
+It says what happened as the report does, with one addition: an
+`EXC_BAD_ACCESS` whose code is `EXC_ARM_PAC_FAIL` (0x105), which reports
+call `UNKNOWN_0x105`, reads "EXC_BAD_ACCESS (SIGBUS, pointer authentication
+failure)". A signed pointer failed its check: on arm64e, a corrupted
+pointer, or metadata that a library's toolchain did not sign
+(`burrowctl check` lists such libraries).
+
 The events are for the package manager to show, next to a way to turn the
 tweak back on. `burrowctl enable TWEAK [PROCESS]` turns a tweak back on, in
 one process as Safe Mode named it; with `*` as the process, in

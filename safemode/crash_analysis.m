@@ -182,9 +182,16 @@ static NSString *what_happened(BurrowCrashReport *report) {
         // exception but not its name.
         what = [NSString stringWithFormat:@"an uncaught exception (%@)", report.signalName ?: report.exceptionType ?: @"abort"];
     } else if (report.exceptionType.length) {
-        what = report.signalName.length
-                   ? [NSString stringWithFormat:@"%@ (%@)", report.exceptionType, report.signalName]
-                   : report.exceptionType;
+        NSMutableArray<NSString *> *details = [NSMutableArray array];
+        if (report.signalName.length) {
+            [details addObject:report.signalName];
+        }
+        if (report.isPointerAuthenticationFailure) {
+            [details addObject:@"pointer authentication failure"];
+        }
+        what = details.count ? [NSString stringWithFormat:@"%@ (%@)", report.exceptionType,
+                                                         [details componentsJoinedByString:@", "]]
+                             : report.exceptionType;
     } else {
         what = @"a crash";
     }

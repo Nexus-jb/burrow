@@ -81,6 +81,7 @@ static NSUUID *uuid_value(NSDictionary *dictionary, NSString *key) {
 @property (nonatomic, readwrite, nullable) NSNumber *terminationCode;
 @property (nonatomic, readwrite, copy, nullable) NSString *terminationReason;
 @property (nonatomic, readwrite, copy, nullable) NSString *exceptionSubtype;
+@property (nonatomic, readwrite) BOOL isPointerAuthenticationFailure;
 @property (nonatomic, readwrite, copy, nullable) NSString *uncaughtExceptionName;
 @property (nonatomic, readwrite, copy, nullable) NSString *uncaughtExceptionReason;
 @property (nonatomic, readwrite, copy) NSArray<BurrowCrashFrame *> *crashedThreadFrames;
@@ -170,6 +171,12 @@ static NSUUID *uuid_value(NSDictionary *dictionary, NSString *key) {
     report.exceptionType = string_value(exception, @"type");
     report.signalName = string_value(exception, @"signal");
     report.exceptionSubtype = string_value(exception, @"subtype");
+    // The first code of an EXC_BAD_ACCESS; EXC_ARM_PAC_FAIL is 0x105. A
+    // report without its raw codes still names it in its subtype.
+    NSNumber *code = typed(typed(exception[@"rawCodes"], [NSArray class]).firstObject, [NSNumber class]);
+    report.isPointerAuthenticationFailure =
+        [report.exceptionType isEqualToString:@"EXC_BAD_ACCESS"] &&
+        (code ? code.unsignedLongLongValue == 0x105 : [report.exceptionSubtype hasPrefix:@"UNKNOWN_0x105"]);
     NSDictionary *termination = typed(body[@"termination"], [NSDictionary class]);
     report.terminationNamespace = string_value(termination, @"namespace");
     report.terminationCode = number_value(termination, @"code");
