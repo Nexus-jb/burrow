@@ -62,6 +62,10 @@ static NSArray<NSString *> *with_real_path(NSString *path) {
     return paths;
 }
 
+- (NSString *)filterDirectory {
+    return _filterDirectory ?: self.tweakDirectories.firstObject;
+}
+
 @end
 
 @implementation BurrowService {
@@ -176,8 +180,8 @@ static BOOL outside_images(BurrowCrashFrame *frame) {
     BurrowCrashAnalyzer *analyzer =
         [[BurrowCrashAnalyzer alloc] initWithTweakDirectories:_paths.tweakDirectories
                                                jailbreakRoots:_paths.jailbreakRoots];
-    if (_paths.tweakDirectories.count) {
-        analyzer.filters = [[BurrowTweakFilters alloc] initWithTweakDirectory:_paths.tweakDirectories.firstObject
+    if (_paths.filterDirectory) {
+        analyzer.filters = [[BurrowTweakFilters alloc] initWithTweakDirectory:_paths.filterDirectory
                                                                  settingsPath:_paths.settingsPath];
     }
     BurrowPackageIndex *packages = [[BurrowPackageIndex alloc] initWithDpkgDirectory:_paths.dpkgDirectory

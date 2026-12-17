@@ -901,6 +901,13 @@ static void test_service(NSString *fixtures, NSString *dpkg, NSString *scratch) 
     BurrowServicePaths *paths = [[BurrowServicePaths alloc] init];
     paths.reportDirectories = @[ reports, missing, closed ];
     paths.tweakDirectories = @[ @"/var/jb/usr/lib/TweakInject", [RealRoot stringByAppendingString:@"/usr/lib/TweakInject"] ];
+    CHECK([paths.filterDirectory isEqualToString:@"/var/jb/usr/lib/TweakInject"]);
+    // The filters of the tweaks installed on a test device would name them
+    // in reports that have none, so the filters come from a directory of
+    // the test's own.
+    NSString *filters = [scratch stringByAppendingPathComponent:@"service-filters"];
+    [files createDirectoryAtPath:filters withIntermediateDirectories:YES attributes:nil error:NULL];
+    paths.filterDirectory = filters;
     paths.jailbreakRoots = @[ @"/var/jb", RealRoot ];
     paths.dpkgDirectory = dpkg;
     paths.settingsPath = [scratch stringByAppendingPathComponent:@"service-loader.plist"];
@@ -965,6 +972,21 @@ static void test_service(NSString *fixtures, NSString *dpkg, NSString *scratch) 
     }
     CHECK([service scan] == 3);
     CHECK([read_plist(paths.settingsPath)[@"DisabledInProcesses"][@"backboardd"] isEqual:@[ @"*" ]]);
+
+    // A tweak with no code on the stack is named from its filter, read from
+    // the filter directory.
+    [[NSData data] writeToFile:[filters stringByAppendingPathComponent:@"Quiet.dylib"] atomically:YES];
+    write_plist(@{ @"Filter" : @{ @"Executables" : @[ @"Example" ] } },
+                [filters stringByAppendingPathComponent:@"Quiet.plist"]);
+    repeat_fixture(fixtures, @"no-tweaks.ips", reports, 900, @{});
+    CHECK([service scan] == 1);
+    entries = [[BurrowCrashLog alloc] initWithDirectory:paths.crashLogDirectory analyzer:analyzer packages:nil].entries;
+    NSUInteger quiet = [entries indexOfObjectPassingTest:^BOOL(NSDictionary *entry, NSUInteger position, BOOL *stop) {
+        (void)position;
+        (void)stop;
+        return [entry[BurrowCrashLogTweaks] containsObject:@"Quiet"];
+    }];
+    CHECK(quiet != NSNotFound && [entries[quiet][BurrowCrashLogProcess] isEqualToString:@"Example"]);
 }
 
 // The guard: SpringBoard crashing twice in the trial, or any crash inside

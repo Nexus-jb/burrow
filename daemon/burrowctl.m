@@ -355,8 +355,8 @@ static int why(BurrowServicePaths *paths, NSString *what) {
     }
     BurrowCrashAnalyzer *analyzer = [[BurrowCrashAnalyzer alloc] initWithTweakDirectories:paths.tweakDirectories
                                                                            jailbreakRoots:paths.jailbreakRoots];
-    if (paths.tweakDirectories.count) {
-        analyzer.filters = [[BurrowTweakFilters alloc] initWithTweakDirectory:paths.tweakDirectories.firstObject
+    if (paths.filterDirectory) {
+        analyzer.filters = [[BurrowTweakFilters alloc] initWithTweakDirectory:paths.filterDirectory
                                                                  settingsPath:paths.settingsPath];
     }
     BurrowCrashAnalysis *analysis = [analyzer analyzeReport:report];
