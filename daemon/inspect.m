@@ -196,6 +196,20 @@ static NSString *abi_of(cpu_type_t type, cpu_subtype_t subtype) {
     return (subtype & BURROW_SUBTYPE_PTRAUTH_ABI) ? @"new" : @"old";
 }
 
+BOOL BurrowIsMachO(NSString *path) {
+    NSFileHandle *file = [NSFileHandle fileHandleForReadingAtPath:path];
+    NSData *data = [file readDataOfLength:4];
+    [file closeFile];
+    if (data.length < 4) {
+        return NO;
+    }
+    uint32_t magic;
+    memcpy(&magic, data.bytes, sizeof magic);
+    // Fat headers are big-endian.
+    uint32_t fat_magic = OSSwapBigToHostInt32(magic);
+    return magic == MH_MAGIC_64 || magic == MH_MAGIC || fat_magic == FAT_MAGIC || fat_magic == FAT_MAGIC_64;
+}
+
 NSString *BurrowArm64eABI(NSString *path) {
     NSFileHandle *file = [NSFileHandle fileHandleForReadingAtPath:path];
     NSData *data = [file readDataOfLength:4096];
