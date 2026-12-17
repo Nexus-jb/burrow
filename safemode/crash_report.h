@@ -50,6 +50,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly, copy, nullable) NSString *signalName;
 // Such as "KERN_INVALID_ADDRESS at 0x0000000000000010".
 @property (nonatomic, readonly, copy, nullable) NSString *exceptionSubtype;
+// An EXC_BAD_ACCESS whose code is EXC_ARM_PAC_FAIL (0x105): a signed
+// pointer failed its authentication. Reports name the code UNKNOWN_0x105.
+@property (nonatomic, readonly) BOOL isPointerAuthenticationFailure;
 // Why the system ended the process, when it did: the namespace (such as
 // FRONTBOARD), the code (0x8badf00d for the watchdog) and the first reason.
 @property (nonatomic, readonly, copy, nullable) NSString *terminationNamespace;
