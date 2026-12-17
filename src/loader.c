@@ -14,7 +14,10 @@
 // Like ElleKit's loader, this one opens the old arm64e ABI shim, when it is
 // installed, after the tweak managers and before the other tweaks: tweaks
 // built with the arm64e ABI from before iOS 14 crash without it. Without the
-// shim, it skips such tweaks in arm64e processes.
+// shim, it skips such tweaks in arm64e processes. It also skips, in arm64e
+// processes, a tweak whose arm64e Objective-C classes are not signed, which
+// would crash the process in the Objective-C runtime as it loads
+// (objc_signing.h).
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <dirent.h>
@@ -38,6 +41,7 @@
 #include <unistd.h>
 
 #include "jbroot.h"
+#include "objc_signing.h"
 #include "pac.h"
 
 enum {
@@ -640,6 +644,15 @@ static void open_tweak(const char *directory, const char *name, bool old_abi_shi
         os_log_error(OS_LOG_DEFAULT,
                      "Burrow: %{public}s is built with the old arm64e ABI and the OldABI shim is not installed, "
                      "so it is not loaded",
+                     name);
+        return;
+    }
+    // The Objective-C runtime authenticates each class's isa as dyld loads
+    // the tweak; an unsigned one crashes this process before the tweak runs.
+    if (burrow_arm64e_class_signing(path) == BURROW_CLASSES_UNSIGNED) {
+        os_log_error(OS_LOG_DEFAULT,
+                     "Burrow: %{public}s has arm64e Objective-C classes that are not signed, which crash the process "
+                     "as they load, so it is not loaded",
                      name);
         return;
     }
