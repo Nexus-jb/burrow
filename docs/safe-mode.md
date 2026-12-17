@@ -353,7 +353,10 @@ burrowctl check        the hooking engine's symbols the tweaks and their
                        the tweaks and the libraries they load that use the
                        old arm64e ABI, whether ElleKit's OldABI shim is
                        installed, the tweaks with a CoreFoundationVersion
-                       range, and the tweak managers
+                       range, and the tweak managers; the tweaks, libraries
+                       and settings bundles whose arm64e Objective-C classes
+                       are not signed, which crash every arm64e process
+                       that loads them
 burrowctl loader burrow|ellekit
                        which loader /var/jb/usr/lib/TweakLoader.dylib is
                        (root only)

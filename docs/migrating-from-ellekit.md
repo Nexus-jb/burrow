@@ -23,7 +23,12 @@ developers.
   - tweaks built with the old arm64e ABI, which need ElleKit's `OldABI.dylib`
     under Burrow, as under ElleKit;
   - tweaks whose filters give two `CoreFoundationVersion` numbers, which
-    neither ElleKit nor Burrow loads.
+    neither ElleKit nor Burrow loads;
+  - tweaks, the libraries they load, and settings bundles whose arm64e
+    Objective-C classes are not signed. The arm64e ABI signs each class's
+    `isa` pointer, and the Objective-C runtime checks it while dyld loads
+    the library, so such a file crashes every arm64e process that loads it,
+    under any loader, before any of its code runs.
 
 ## 1. Switch the tweak loader
 
