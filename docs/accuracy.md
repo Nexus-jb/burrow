@@ -30,10 +30,12 @@ included, and the numbers change as more crashes are checked.
 - **Scenarios:** in 11 crashes a tweak caused, the first suspect was right
   in 8, wrong in 2 and missing in 1. Every time, the tweak at fault was off
   at the end, and in 7 it was the only tweak off. The results were the same
-  on macOS and on an iPhone.
-- **On the author's devices:** 5 crashes had their suspect confirmed and
-  none was wrong. Two misses were found this way and fixed (rows 9 and 14
-  below).
+  on macOS and on four devices: iOS 16, 17, 18 and 26, rootless and
+  RootHide.
+- **On the author's devices:** 8 crashes had their suspect confirmed and
+  none was wrong. Two misses (rows 9 and 14 below) and one wrong action,
+  on kills by the system that were not crashes (row 27), were found this
+  way and fixed.
 - **With no suspect:** Safe Mode does what classic safe modes do, in one
   process only. After three crashes within two minutes, it turns off every
   tweak in the process that keeps crashing.
