@@ -101,7 +101,8 @@ in the scenario programs.
 The crash log keeps 50 entries, and a run adds about as many, so the
 benchmark copies the log before its first scenario and puts it back after
 the last: without the scenario programs' crashes and their reports, with
-the entries they pushed out, and with any crash of another app in between.
+the entries they pushed out, and with any crash of another app in between,
+each where the log had it.
 A run that is stopped halfway leaves the copy, and the next run or
 `sudo burrow-tests scenarios remove` puts it back. Safe Mode's events of the
 scenarios stay.
