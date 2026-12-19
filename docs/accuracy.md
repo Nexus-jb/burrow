@@ -210,7 +210,7 @@ Run so far on:
 | Where | Result |
 | ----- | ------ |
 | macOS 15 and 26 (CI) | every scenario as in the table |
-| iPhone 14 Pro Max, iOS 16.3.1, Dopamine rootless | every scenario as in the table, in about 5 minutes |
+| iPhone 14 Pro Max, iOS 16.3.1, Dopamine rootless | every scenario as in the table, in about 5 minutes: with Burrow dev.204 on 2026-12-15, and again with dev.252 (built with Xcode 27) on 2026-12-19, with the same results |
 
 ## 3. Crashes on the author's devices
 
@@ -239,6 +239,17 @@ author's own (Ultra Team), so their causes were confirmed in their code.
 | 15 | 2026-12-11 | SpringBoard | UltraLiveWidgets | right | the same hang with #44: turned off at the first hang, and 28 other tweaks kept loading |
 | 16 | 2026-12-11 | X | UltraSocial | right | its video download button, confirmed by its developer |
 | 17 | 2026-12-15 | mediaserverd | AudioRecorder | unknown | one crash that did not come back |
+| 18 | 2026-12-16 | NewTerm | none | none | UltraKeys 0.1.0~beta1, the author's keyboard tweak: a gesture delegate that does not answer a selector, thrown in UIKit; two crashes, so Safe Mode did not act |
+| 19 | 2026-12-16 | Spotlight | none | none | the same UltraKeys bug; every tweak turned off in Spotlight only, and the crash stopped |
+| 20 | 2026-12-16 | Settings | none | none | the same bug; every tweak turned off in Settings only |
+| 21 | 2026-12-16 | Settings | none | none | Ultra Live Widgets' settings bundle, outside the tweak folder; every tweak turned off in Settings |
+| 22 | 2026-12-15 | Pinterest's extension | none | right (no tweak) | dyld stopped it at launch: it needs SwiftData, from iOS 17 |
+| 23 | 2026-12-17 | SpringBoard | UltraIsland | right | beta1 was built with unsigned Objective-C class metadata, so it failed pointer authentication as it loaded; led to #59 and #60, which skip such tweaks |
+| 24 | 2026-12-17 | SpringBoard | UltraIsland | right | beta2: unsigned constant strings, in its constructor; led to #61 |
+| 25 | 2026-12-17 | SpringBoard | UltraIsland | right | beta3: an unsigned isa that its code writes into blocks, as a phone call came in; one crash |
+| 26 | 2026-12-17 | Settings | none | none | UltraIsland beta2's settings bundle (unsigned constant strings), outside the tweak folder; one crash |
+| 27 | 2026-12-18 | ReplayKitAngel | none | **wrong action** | not a crash: FrontBoard killed it three times in half a second for drawing while the phone was locked (0x2bad45ec), and Safe Mode turned every tweak off there; fixed in #65 |
+| 28 | 2026-12-18 | Settings | none | none | LiquidGlass3D's settings bundle, built with unsigned class metadata; the loader skips the tweak itself (#60) |
 
 On iOS 26 (iPhone 11 Pro Max, Dopamine 3), `burrow-tests springboard`
 crashed SpringBoard three times. Safe Mode turned off the test tweak in
@@ -253,6 +264,13 @@ SpringBoard only, and SpringBoard kept running.
 - **Code outside the tweak folder.** A crash in a tweak's settings bundle,
   or in its own library when no tweak code is below it on the stack, has
   no suspect.
+- **Settings bundles built without signed metadata.** PreferenceLoader
+  loads them, not Burrow's loader, so one still crashes Settings as its
+  page opens (rows 26 and 28). `burrowctl check` lists them.
+- **Unsigned pointers that code writes.** `burrowctl check` and the loader
+  read the signing of the metadata in a tweak's data. An isa that the
+  compiler writes unsigned in code, as for some blocks (row 25), is not
+  seen until it crashes.
 - **Crashes at different places.** A tweak that crashes at a different
   place each time is suspected each time, but Safe Mode falls back to
   turning off every tweak in that process.
