@@ -191,15 +191,9 @@ static NSError *crash_log_error(NSString *description) {
         }
         [kept addObject:entry];
     }
-    // Oldest first, as the log keeps them, and no more than it keeps.
-    NSDate * (^date_of)(NSDictionary *) = ^NSDate *(NSDictionary *entry) {
-        id date = entry[BurrowCrashLogDate];
-        return [date isKindOfClass:[NSDate class]] ? date : [NSDate distantPast];
-    };
-    [kept sortWithOptions:NSSortStable
-          usingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
-              return [date_of(a) compare:date_of(b)];
-          }];
+    // In the order the log got them, as it keeps them: the copy's entries,
+    // then those logged since. A report read late stays after newer crashes,
+    // where it was. When the log is full, the first it got goes first.
     while (kept.count > MAX(self.maximumEntries, (NSUInteger)1)) {
         [kept removeObjectAtIndex:0];
     }

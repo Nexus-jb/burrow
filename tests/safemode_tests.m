@@ -592,6 +592,23 @@ static void test_crash_log_restore(NSString *fixtures, NSString *scratch) {
     CHECK(record(fresh, reports, repeat_fixture(fixtures, @"exception.ips", reports, 70, scenario)) != nil);
     CHECK([fresh restoreCopyInDirectory:fresh_copy dropping:scenarios dropped:&dropped error:&error] && dropped == 1);
     CHECK(fresh.entries.count == 0);
+
+    // The log keeps its entries in the order it got them, so a report read
+    // late comes after newer crashes. Putting the log back keeps that order.
+    BurrowCrashLog *ordered = [[BurrowCrashLog alloc] initWithDirectory:[scratch stringByAppendingPathComponent:@"restore-ordered"]
+                                                               analyzer:analyzer
+                                                               packages:nil];
+    NSString *ordered_copy = [scratch stringByAppendingPathComponent:@"restore-ordered-copy"];
+    NSDictionary *newer = record(ordered, reports, repeat_fixture(fixtures, @"exception.ips", reports, 200, @{}));
+    NSDictionary *older = record(ordered, reports, repeat_fixture(fixtures, @"exception.ips", reports, 100, @{}));
+    CHECK(newer != nil && older != nil);
+    CHECK([ordered copyToDirectory:ordered_copy error:&error]);
+    CHECK(record(ordered, reports, repeat_fixture(fixtures, @"exception.ips", reports, 300, scenario)) != nil);
+    NSDictionary *later = record(ordered, reports, repeat_fixture(fixtures, @"exception.ips", reports, 400, @{}));
+    CHECK(later != nil);
+    CHECK([ordered restoreCopyInDirectory:ordered_copy dropping:scenarios dropped:&dropped error:&error] && dropped == 1);
+    NSArray *order = @[ newer[BurrowCrashLogIncident], older[BurrowCrashLogIncident], later[BurrowCrashLogIncident] ];
+    CHECK([[ordered.entries valueForKey:BurrowCrashLogIncident] isEqualToArray:order]);
 }
 
 // Hangs: the watchdog killed a process while Burrow's loader was opening a
