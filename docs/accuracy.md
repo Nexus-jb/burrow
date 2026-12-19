@@ -210,7 +210,7 @@ Run so far on:
 | Where | Result |
 | ----- | ------ |
 | macOS 15 and 26 (CI) | every scenario as in the table |
-| iPhone 14 Pro Max, iOS 16.3.1, Dopamine rootless | every scenario as in the table, in about 5 minutes: with Burrow dev.204 on 2026-12-15, and again with dev.252 (built with Xcode 27) on 2026-12-19, with the same results |
+| iPhone 14 Pro Max, iOS 16.3.1, Dopamine rootless | every scenario as in the table, in about 5 minutes: with Burrow 0.1.0~rc.8 on 2026-12-15, and again with dev.252 (built with Xcode 27) on 2026-12-19. Each scenario ended the same way, with the same suspects and the same tweaks off; only the place given for `late-crash` changed, from CoreFoundation's exception to the program's own code (#51) |
 
 ## 3. Crashes on the author's devices
 
