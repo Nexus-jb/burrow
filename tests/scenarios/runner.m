@@ -321,9 +321,41 @@ static NSString *describe_action(BurrowSafeMode *safe_mode, NSString *process, N
     return wait;
 }
 
+// The system's reports of a program, by file name.
+- (NSSet<NSString *> *)reportsOf:(NSString *)program {
+    NSMutableSet<NSString *> *names = [NSMutableSet set];
+    NSString *prefix = [program stringByAppendingString:@"-"];
+    for (NSString *directory in self.paths.reportDirectories) {
+        for (NSString *name in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:directory error:NULL]) {
+            if ([name hasPrefix:prefix] && [name hasSuffix:@".ips"]) {
+                [names addObject:[directory stringByAppendingPathComponent:name]];
+            }
+        }
+    }
+    return names;
+}
+
+// With every tweak off, burrowd leaves a crash alone. But the system writes
+// its report a moment after the program ends, and once the tweaks are back
+// on for the next scenario, burrowd would read it as a crash with every
+// tweak loaded, after the crash log was put back. So the runner waits for
+// that report, up to 30 seconds, and removes it first.
+- (void)removeReportOf:(NSString *)program besides:(NSSet<NSString *> *)earlier {
+    for (int attempt = 0; attempt < 60; attempt++) {
+        for (NSString *path in [self reportsOf:program]) {
+            if (![earlier containsObject:path]) {
+                [[NSFileManager defaultManager] removeItemAtPath:path error:NULL];
+                return;
+            }
+        }
+        usleep(500000);
+    }
+}
+
 - (ScenarioRun *)runProgram:(NSString *)program number:(NSUInteger)number {
     ScenarioRun *run = [[ScenarioRun alloc] init];
     BOOL all_off_before = [[self offIn:program] containsObject:@"*"];
+    NSSet<NSString *> *earlier = [self reportsOf:program];
     NSDate *start = [NSDate date];
     BOOL ran = NO;
     run.crashed = run_program([self.programs stringByAppendingPathComponent:program], @[],
@@ -335,6 +367,9 @@ static NSString *describe_action(BurrowSafeMode *safe_mode, NSString *process, N
     // With every tweak off, burrowd neither logs the crash nor hands it to
     // Safe Mode.
     if (!run.crashed || all_off_before) {
+        if (run.crashed) {
+            [self removeReportOf:program besides:earlier];
+        }
         run.off = [self offIn:program];
         run.safeMode = run.crashed ? @"every tweak was off" : @"";
         return run;
