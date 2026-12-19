@@ -172,6 +172,17 @@ static NSString *what_happened(BurrowCrashReport *report) {
     NSString *what;
     if (report.isWatchdogKill) {
         what = @"killed by the watchdog for not responding";
+    } else if (report.isKilledBySystem) {
+        NSString *by = [report.terminationNamespace isEqualToString:@"RUNNINGBOARD"] ? @"RunningBoard" : @"FrontBoard";
+        NSMutableArray<NSString *> *details = [NSMutableArray array];
+        if (report.terminationCode) {
+            [details addObject:[NSString stringWithFormat:@"0x%llx", report.terminationCode.unsignedLongLongValue]];
+        }
+        if (report.terminationExplanation) {
+            [details addObject:report.terminationExplanation];
+        }
+        what = details.count ? [NSString stringWithFormat:@"killed by %@ (%@)", by, [details componentsJoinedByString:@": "]]
+                             : [@"killed by " stringByAppendingString:by];
     } else if (report.uncaughtExceptionName.length) {
         what = report.uncaughtExceptionReason.length
                    ? [NSString stringWithFormat:@"uncaught %@ (%@)", report.uncaughtExceptionName,
@@ -435,6 +446,11 @@ static BOOL has_any_prefix(NSString *path, NSArray<NSString *> *prefixes) {
         if (!(candidate.image.path && [crash_machinery() containsObject:candidate.image.path])) {
             where = candidate;
         }
+    }
+    // Where a process the system killed was waiting says nothing, unless a
+    // tweak was running there.
+    if (report.isKilledBySystem && !analysis.culprit) {
+        where = nil;
     }
     NSString *what = what_happened(report);
     if (loading) {

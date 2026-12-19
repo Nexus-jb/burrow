@@ -264,6 +264,12 @@ static void keep_last(NSMutableArray *list, NSUInteger count) {
     if (!(report.isCrash || report.hungWhileLoading) || !process.length) {
         return YES;
     }
+    // The system's policy kills are not faults of the code, and one moment
+    // can give several, as launchd starts the process again and it is
+    // killed again: the crash log keeps them, Safe Mode does not count them.
+    if (report.isKilledBySystem) {
+        return YES;
+    }
     BurrowCrashAnalysis *analysis = [_analyzer analyzeReport:report];
     if (!analysis.tweaks.count) {
         return YES;
