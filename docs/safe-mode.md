@@ -305,6 +305,13 @@ The Burrow package runs `burrowd`, a launch daemon. It watches
 `/var/mobile/Library/Logs/CrashReporter`, where the system writes the crash
 reports of every process, root's included, and hands every new report to
 the crash log. On its first start it reads the reports already there.
+It leaves out the crashes of Burrow's own tests: their programs load the
+tests' build of the loader, `BurrowLoaderTesting.dylib`, which is never in
+a real process, and the tests hand those reports to a Safe Mode and a crash
+log of their own. So the real crashes of the Safe Mode tests change neither
+the person's crash log nor Safe Mode. `burrow-tests probe`, `springboard`
+and `scenarios` crash programs through the installed loader on purpose, for
+`burrowd` to see.
 On RootHide, a program without the entitlements
 `com.apple.private.security.no-container` and
 `com.apple.private.security.no-sandbox` runs in a sandbox that keeps it

@@ -1106,6 +1106,25 @@ static void test_service(NSString *fixtures, NSString *dpkg, NSString *scratch) 
         return [entry[BurrowCrashLogTweaks] containsObject:@"Quiet"];
     }];
     CHECK(quiet != NSNotFound && [entries[quiet][BurrowCrashLogProcess] isEqualToString:@"Example"]);
+
+    // Burrow's own tests crash programs through the tests' build of the
+    // loader and handle the reports themselves: burrowd leaves them out of
+    // the crash log and Safe Mode, three times in a row. The same crash
+    // through the installed loader is logged.
+    NSDictionary *before = read_plist(paths.settingsPath);
+    NSDictionary *testing = @{ @"BurrowLoader.dylib" : @"BurrowLoaderTesting.dylib" };
+    for (NSNumber *later in @[ @1000, @1010, @1020 ]) {
+        repeat_fixture(fixtures, @"load-crash.ips", reports, later.doubleValue, testing);
+    }
+    CHECK([service scan] == 0);
+    CHECK([read_plist(paths.settingsPath) isEqual:before]);
+    NSUInteger logged = [[BurrowCrashLog alloc] initWithDirectory:paths.crashLogDirectory analyzer:analyzer packages:nil]
+                            .entries.count;
+    CHECK(logged == entries.count);
+    repeat_fixture(fixtures, @"load-crash.ips", reports, 1100, @{});
+    CHECK([service scan] == 1);
+    CHECK([[BurrowCrashLog alloc] initWithDirectory:paths.crashLogDirectory analyzer:analyzer packages:nil].entries.count ==
+          logged + 1);
 }
 
 // The guard: SpringBoard crashing twice in the trial, or any crash inside
