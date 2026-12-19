@@ -211,6 +211,7 @@ Run so far on:
 | ----- | ------ |
 | macOS 15 and 26 (CI) | every scenario as in the table |
 | iPhone 14 Pro Max, iOS 16.3.1, Dopamine rootless | every scenario as in the table, in about 5 minutes: with Burrow 0.1.0~rc.8 on 2026-12-15, and again with dev.252 (built with Xcode 27) on 2026-12-19. Each scenario ended the same way, with the same suspects and the same tweaks off; only the place given for `late-crash` changed, from CoreFoundation's exception to the program's own code (#51) |
+| iPhone XS Max, iOS 18.1.1, RootHide Dopamine | every scenario as in the table, with dev.257 on 2026-12-19: run by run the same suspects, Safe Mode actions and tweaks off as on the iPhone 14 Pro Max. The crash log after the run was the same as before it. iOS 18's reports also give the uncaught exception and its message, so the log says more for 3 scenarios |
 
 ## 3. Crashes on the author's devices
 

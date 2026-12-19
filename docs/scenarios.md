@@ -112,7 +112,9 @@ that report, up to 30 seconds, and removes it before it turns the tweaks
 back on: otherwise burrowd reads it later as a crash with every tweak
 loaded. On the iPhone 14 Pro Max on 2026-12-19, before this wait, the last
 crash of `host-broken-object` came into the crash log that way, after the
-log was put back.
+log was put back. With the wait, on the iPhone XS Max with RootHide on the
+same day, the crash log after the run was the same as before it, line for
+line.
 
 ## Running it on macOS
 
