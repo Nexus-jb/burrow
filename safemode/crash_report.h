@@ -61,6 +61,15 @@ NS_ASSUME_NONNULL_BEGIN
 // The watchdog killed the process for not responding: a hang, not a crash.
 // True for crash reports with code 0x8badf00d and for hang stackshots.
 @property (nonatomic, readonly) BOOL isWatchdogKill;
+// A process the system ended for what it did rather than for a fault:
+// FrontBoard or RunningBoard sent it SIGKILL for a reason other than the
+// watchdog, such as drawing while the phone was locked (0x2bad45ec) or
+// holding a file lock in the background (0xdead10cc).
+@property (nonatomic, readonly) BOOL isKilledBySystem;
+// What the system said, such as "Process detected doing insecure drawing
+// while in secure mode": the explanation in the first termination reason,
+// or that reason itself.
+@property (nonatomic, readonly, copy, nullable) NSString *terminationExplanation;
 // The uncaught exception's name and reason, when the crash was one.
 @property (nonatomic, readonly, copy, nullable) NSString *uncaughtExceptionName;
 @property (nonatomic, readonly, copy, nullable) NSString *uncaughtExceptionReason;

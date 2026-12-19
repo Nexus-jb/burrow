@@ -195,6 +195,17 @@ Reports from processes with no tweak loaded, neither in the report nor by
 the filters, and reports that are not crashes (memory reports, and hangs
 other than those above), are ignored. Each report is handled once.
 
+So are the system's policy kills: FrontBoard or RunningBoard ending a
+process with SIGKILL for what it did rather than for a fault, other than
+the watchdog, such as drawing while the phone was locked (`0x2bad45ec`) or
+holding a file lock in the background (`0xdead10cc`). One moment can give
+several, as launchd starts the process again and it is killed again: three
+such kills of `ReplayKitAngel` within half a second, while the phone was
+locked, once turned every tweak off there. The crash log keeps them, with
+the system's words as the reason, such as "killed by FrontBoard (0x2bad45ec:
+Process detected doing insecure drawing while in secure mode)", and no
+place unless a tweak was running there.
+
 Safe Mode stops crashes while they keep happening. burrowd reads a new
 report within seconds; one it reads more than 10 minutes after it was
 written is logged, but Safe Mode does not count it. Such reports come from

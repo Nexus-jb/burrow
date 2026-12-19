@@ -178,6 +178,20 @@ static void test_fixtures(NSString *fixtures, NSString *scratch) {
         initWithTweakDirectories:@[ @"/var/jb/usr/lib/TweakInject", [RealRoot stringByAppendingString:@"/usr/lib/TweakInject"] ]
                   jailbreakRoots:@[ @"/var/jb", RealRoot ]] analyzeReport:watchdog];
     CHECK([hang.culprit isEqualToString:@"Hangs"]);
+
+    // A policy kill: FrontBoard ended the process for drawing while the
+    // phone was locked. Not the watchdog and not a fault, so the reason
+    // gives the system's words and no place.
+    BurrowCrashReport *killed = fixture(fixtures, @"system-kill.ips");
+    CHECK(killed.isCrash && killed.isKilledBySystem && !killed.isWatchdogKill);
+    CHECK([killed.terminationExplanation isEqualToString:@"Process detected doing insecure drawing while in secure mode"]);
+    CHECK(!watchdog.isKilledBySystem && !segv.isKilledBySystem);
+    BurrowCrashAnalysis *killed_analysis = [[[BurrowCrashAnalyzer alloc]
+        initWithTweakDirectories:@[ @"/var/jb/usr/lib/TweakInject", [RealRoot stringByAppendingString:@"/usr/lib/TweakInject"] ]
+                  jailbreakRoots:@[ @"/var/jb", RealRoot ]] analyzeReport:killed];
+    CHECK(killed_analysis.culprit == nil && [killed_analysis.tweaks containsObject:@"Foo"]);
+    CHECK([killed_analysis.reason
+        isEqualToString:@"killed by FrontBoard (0x2bad45ec: Process detected doing insecure drawing while in secure mode)"]);
     CHECK([hang.reason hasPrefix:@"killed by the watchdog for not responding in Hangs.dylib"]);
 
     // RootHide keeps its jailbreak root among the apps, in
@@ -386,6 +400,13 @@ static void test_fixtures(NSString *fixtures, NSString *scratch) {
     // Reports Safe Mode does not act on.
     CHECK(handle(safe_mode, fixtures, @"no-tweaks.ips", &event) == BurrowSafeModeIgnored);
     CHECK(handle(safe_mode, fixtures, @"hang.ips", &event) == BurrowSafeModeIgnored);
+    // The system's policy kills, three within a second as launchd starts
+    // the process again, with a tweak loaded and no suspect: not counted.
+    for (NSNumber *later in @[ @0, @0.3, @0.6 ]) {
+        CHECK(handle(safe_mode, repeats, repeat_fixture(fixtures, @"system-kill.ips", repeats, later.doubleValue, @{}),
+                     &event) == BurrowSafeModeIgnored);
+    }
+    CHECK([read_plist(settings)[@"DisabledInProcesses"][@"com.example.app"] isEqual:@[ @"Bar" ]]);
 
     // Three crashes in two minutes with no suspect turn every tweak off in
     // that process. The deep crash was half an hour earlier.

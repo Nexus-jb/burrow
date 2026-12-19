@@ -291,6 +291,29 @@ static NSUUID *uuid_value(NSDictionary *dictionary, NSString *key) {
     return self.isHang || self.terminationCode.unsignedLongLongValue == 0x8badf00dULL;
 }
 
+- (BOOL)isKilledBySystem {
+    return self.isCrash && !self.isWatchdogKill && [self.signalName isEqualToString:@"SIGKILL"] &&
+           ([self.terminationNamespace isEqualToString:@"FRONTBOARD"] ||
+            [self.terminationNamespace isEqualToString:@"RUNNINGBOARD"]);
+}
+
+// "<RBSTerminateContext| domain:10 code:0x2BAD45EC explanation:Process
+// detected doing insecure drawing while in secure mode | isUILocked:1".
+- (NSString *)terminationExplanation {
+    NSString *reason = self.terminationReason;
+    NSRange start = [reason rangeOfString:@"explanation:"];
+    if (start.location == NSNotFound) {
+        return reason.length ? reason : nil;
+    }
+    NSString *explanation = [reason substringFromIndex:NSMaxRange(start)];
+    NSRange end = [explanation rangeOfString:@" |"];
+    if (end.location != NSNotFound) {
+        explanation = [explanation substringToIndex:end.location];
+    }
+    explanation = [explanation stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@" >"]];
+    return explanation.length ? explanation : nil;
+}
+
 - (BOOL)hungWhileLoading {
     return self.isWatchdogKill && self.burrowLoadingTweak.length > 0;
 }
