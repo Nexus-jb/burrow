@@ -229,7 +229,9 @@ turned off Foo in com.apple.springboard: the process was killed by the watchdog 
 A reason says where the crash happened: in the suspect's code; or else,
 for an uncaught exception, where it was thrown, past the frames that throw
 it or forward a message no method answers (`__exceptionPreprocess`,
-`doesNotRecognizeSelector:`, `___forwarding___`); or else at the first
+`doesNotRecognizeSelector:`, `___forwarding___`, and a CoreFoundation
+frame at the very start of a function, which is how the reports of iOS 16
+and iOS 26 name `doesNotRecognizeSelector:`); or else at the first
 frame of the crashed thread past the crash machinery. The crashed thread of
 an uncaught exception only rethrows it from the run loop
 (`CFRunLoopRunSpecific`), the same for every exception, so two different

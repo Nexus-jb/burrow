@@ -370,6 +370,12 @@ static void test_fixtures(NSString *fixtures, NSString *scratch) {
     CHECK([untouched.reason
         isEqualToString:@"an uncaught exception (SIGABRT) in UIKitCore "
                         @"(-[UIGestureRecognizer _internalShouldReceiveTouch:forEvent:recognizerView:] + 192)"]);
+    // iOS 26 names -[NSObject doesNotRecognizeSelector:] after the method
+    // that follows it: that frame, at its very start, throws too.
+    NSString *ios26 = repeat_fixture(fixtures, @"exception-system.ips", repeats, 0, @{
+        @"+[NSObject(NSObject) _copyDescription]" : @"+[NSObject(NSObject) instanceMethodSignatureForSelector:]"
+    });
+    CHECK([[pointer analyzeReport:fixture(repeats, ios26)].reason isEqualToString:untouched.reason]);
     BurrowCrashAnalysis *observer = [pointer analyzeReport:fixture(fixtures, @"exception-observer.ips")];
     CHECK(observer.culprit == nil);
     CHECK([observer.reason isEqualToString:@"an uncaught exception (SIGABRT) in CoreFoundation "

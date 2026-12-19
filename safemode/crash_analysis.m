@@ -145,8 +145,18 @@ static BOOL throws_exception(BurrowCrashFrame *frame) {
             @"+[NSObject(NSObject) _copyDescription]"
         ]];
     });
-    return [throwing containsObject:symbol] || [symbol hasSuffix:@" doesNotRecognizeSelector:]"] ||
-           [symbol hasPrefix:@"-[NSAssertionHandler handleFailureIn"];
+    if ([throwing containsObject:symbol] || [symbol hasSuffix:@" doesNotRecognizeSelector:]"] ||
+        [symbol hasPrefix:@"-[NSAssertionHandler handleFailureIn"]) {
+        return YES;
+    }
+    // A return address at the very start of a function comes after a call
+    // that never returns, the last one of the function before it, and the
+    // report names the function after it. In CoreFoundation that call
+    // throws: -[NSObject doesNotRecognizeSelector:] reads as
+    // +[NSObject(NSObject) _copyDescription] + 0 on iOS 16 and as
+    // +[NSObject(NSObject) instanceMethodSignatureForSelector:] + 0 on iOS 26.
+    NSString *image = frame.image.name ?: frame.image.path.lastPathComponent;
+    return frame.symbolOffset == 0 && [image isEqualToString:@"CoreFoundation"];
 }
 
 static NSString *location_of(BurrowCrashFrame *frame) {
