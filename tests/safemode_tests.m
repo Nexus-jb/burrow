@@ -1981,22 +1981,31 @@ static NSString *real_path(NSString *path) {
 
 // Crashes crash-target once and checks what Safe Mode does: until the third
 // crash it only suspects the tweak that crashed it, then turns that tweak off,
-// and nothing else.
-static void crash_once_and_check(BurrowSafeMode *safe_mode, BurrowCrashLog *log, NSString *package, NSString *target,
+// and nothing else. Returns NO when there was no crash or no report to check,
+// so that the crashes after it, which count on this one, are not checked.
+static BOOL crash_once_and_check(BurrowSafeMode *safe_mode, BurrowCrashLog *log, NSString *package, NSString *target,
                                  NSString *loader, NSMutableSet *seen, NSString *tweak, BurrowSafeModeAction expected) {
     NSDate *start = [NSDate date];
     BOOL crashed = NO;
     run_target(target, loader, &crashed);
     CHECK(crashed);
     if (!crashed) {
-        return;
+        return NO;
     }
     NSString *path = wait_for_report(@"crash-target", start, seen);
     CHECK(path != nil);
-    BurrowCrashReport *report = path ? read_report(path) : nil;
+    if (!path) {
+        // Seen on an iPhone XS Max with iOS 18.1.1, on the third run of the
+        // tests within 15 minutes: crash-target crashed 12 times, and the
+        // system wrote reports for 2 of those crashes.
+        fprintf(stderr, "[safemode] The system can stop writing reports for a program that crashed many times in a\n"
+                        "[safemode] short while. If an earlier run passed, wait half an hour and run the tests again.\n");
+        return NO;
+    }
+    BurrowCrashReport *report = read_report(path);
     CHECK(report != nil);
     if (!report) {
-        return;
+        return NO;
     }
     // The tweak crashed while the loader opened it, so the crashed thread
     // carries the loader's name for it.
@@ -2069,15 +2078,20 @@ static void crash_once_and_check(BurrowSafeMode *safe_mode, BurrowCrashLog *log,
 
     // The report was made by this test; leave no trace of it.
     [[NSFileManager defaultManager] removeItemAtPath:path error:NULL];
+    return YES;
 }
 
-// Crashes crash-target three times at the same tweak.
-static void crash_and_check(BurrowSafeMode *safe_mode, BurrowCrashLog *log, NSString *package, NSString *target,
+// Crashes crash-target three times at the same tweak. Returns NO, and stops,
+// when a crash could not be checked.
+static BOOL crash_and_check(BurrowSafeMode *safe_mode, BurrowCrashLog *log, NSString *package, NSString *target,
                             NSString *loader, NSMutableSet *seen, NSString *tweak) {
     for (int crash = 1; crash <= 3; crash++) {
-        crash_once_and_check(safe_mode, log, package, target, loader, seen, tweak,
-                             crash < 3 ? BurrowSafeModeSuspected : BurrowSafeModeTurnedOffTweak);
+        if (!crash_once_and_check(safe_mode, log, package, target, loader, seen, tweak,
+                                  crash < 3 ? BurrowSafeModeSuspected : BurrowSafeModeTurnedOffTweak)) {
+            return NO;
+        }
     }
+    return YES;
 }
 
 static void test_real_crashes(NSString *dir, NSString *scratch) {
@@ -2163,8 +2177,12 @@ static void test_real_crashes(NSString *dir, NSString *scratch) {
 
     NSMutableSet *seen = [NSMutableSet set];
     // Tweaks load by name: Innocent, then SegvTweak, then ThrowTweak.
-    crash_and_check(safe_mode, log, package, target, loader, seen, @"SegvTweak");
-    crash_and_check(safe_mode, log, package, target, loader, seen, @"ThrowTweak");
+    if (!crash_and_check(safe_mode, log, package, target, loader, seen, @"SegvTweak") ||
+        !crash_and_check(safe_mode, log, package, target, loader, seen, @"ThrowTweak")) {
+        // What follows counts on every crash before it.
+        fprintf(stderr, "[safemode] The real crash checks stopped there.\n");
+        return;
+    }
 
     BOOL crashed = YES;
     NSString *output = run_target(target, loader, &crashed);
