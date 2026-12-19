@@ -162,14 +162,33 @@ if [ "${1:-}" = scenarios ]; then
     fi
     scenarios=@JB@/usr/libexec/burrow-tests/scenarios
     if [ "${2:-}" = remove ]; then
-        installed=$(dpkg-query -W -f '${Package} ${Status}\n' 'com.nexusjb.scenario.*' 2>/dev/null |
-            awk '$NF == "installed" { print $1 }')
+        # The shell alone reads dpkg's answers: some jailbreaks, such as
+        # Dopamine on iOS 26, come without awk.
+        installed_scenarios() {
+            dpkg-query -W -f '${Status} ${Package}\n' 'com.nexusjb.scenario.*' 2>/dev/null |
+                while read -r want flag status package; do
+                    if [ "$status" = installed ]; then
+                        echo "$package"
+                    fi
+                done
+        }
+        installed=$(installed_scenarios)
         for package in $installed; do
-            for tweak in $(dpkg -L "$package" | grep '/TweakInject/.*\.dylib$' | sed 's|.*/||; s|\.dylib$||'); do
-                burrowctl enable "$tweak" >/dev/null 2>&1
+            for path in $(dpkg -L "$package"); do
+                case "$path" in
+                */TweakInject/*.dylib)
+                    tweak=${path##*/}
+                    burrowctl enable "${tweak%.dylib}" >/dev/null 2>&1
+                    ;;
+                esac
             done
         done
         [ -z "$installed" ] || dpkg -r $installed
+        left=$(installed_scenarios)
+        if [ -n "$left" ]; then
+            echo "These scenario tweaks are still installed:" $left
+            exit 1
+        fi
         # After a run that was stopped before its end, the crash log is
         # still the benchmark's: put back the copy made before it.
         "$scenarios/burrow-scenarios" --restore-crash-log || exit 1
