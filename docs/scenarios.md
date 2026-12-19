@@ -106,6 +106,14 @@ A run that is stopped halfway leaves the copy, and the next run or
 `sudo burrow-tests scenarios remove` puts it back. Safe Mode's events of the
 scenarios stay.
 
+A crash with every tweak off is left alone by burrowd, but the system
+writes its report a moment after the program ends. The runner waits for
+that report, up to 30 seconds, and removes it before it turns the tweaks
+back on: otherwise burrowd reads it later as a crash with every tweak
+loaded. On the iPhone 14 Pro Max on 2026-12-19, before this wait, the last
+crash of `host-broken-object` came into the crash log that way, after the
+log was put back.
+
 ## Running it on macOS
 
 `make test-scenarios` builds the same programs and tweaks for macOS and
