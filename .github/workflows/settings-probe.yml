@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: Apache-2.0
+# A trial: builds the Settings probe and publishes it as the settings-probe
+# pre-release. It lives on the trial/settings-probe branch only.
+name: Settings probe
+
+on:
+  push:
+    branches: [trial/settings-probe]
+
+permissions:
+  contents: write
+
+jobs:
+  probe:
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: brew install ldid dpkg
+      - name: Build and package
+        run: settings/probe/package.sh "0.0.1~probe.$GITHUB_RUN_NUMBER" build/probe
+      - name: Inspect
+        run: |
+          for deb in build/probe/*.deb; do dpkg-deb --info "$deb"; dpkg-deb --contents "$deb"; done
+          cat build/probe/SHA256SUMS
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete settings-probe --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+          gh release create settings-probe --repo "$GITHUB_REPOSITORY" --prerelease --latest=false \
+            --target "$GITHUB_SHA" --title "Settings probe (trial)" \
+            --notes "A diagnostic for building Burrow Settings. For testing only." \
+            build/probe/*.deb build/probe/SHA256SUMS
