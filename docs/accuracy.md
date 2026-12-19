@@ -30,10 +30,12 @@ included, and the numbers change as more crashes are checked.
 - **Scenarios:** in 11 crashes a tweak caused, the first suspect was right
   in 8, wrong in 2 and missing in 1. Every time, the tweak at fault was off
   at the end, and in 7 it was the only tweak off. The results were the same
-  on macOS and on an iPhone.
-- **On the author's devices:** 5 crashes had their suspect confirmed and
-  none was wrong. Two misses were found this way and fixed (rows 9 and 14
-  below).
+  on macOS and on four devices: iOS 16, 17, 18 and 26, rootless and
+  RootHide.
+- **On the author's devices:** 8 crashes had their suspect confirmed and
+  none was wrong. Two misses (rows 9 and 14 below) and one wrong action,
+  on kills by the system that were not crashes (row 27), were found this
+  way and fixed.
 - **With no suspect:** Safe Mode does what classic safe modes do, in one
   process only. After three crashes within two minutes, it turns off every
   tweak in the process that keeps crashing.
@@ -213,6 +215,13 @@ Run so far on:
 | iPhone 14 Pro Max, iOS 16.3.1, Dopamine rootless | every scenario as in the table, in about 5 minutes: with Burrow 0.1.0~rc.8 on 2026-12-15, and again with dev.252 (built with Xcode 27) on 2026-12-19. Each scenario ended the same way, with the same suspects and the same tweaks off; only the place given for `late-crash` changed, from CoreFoundation's exception to the program's own code (#51) |
 | iPhone XS Max, iOS 18.1.1, RootHide Dopamine | every scenario as in the table, with dev.257 on 2026-12-19: run by run the same suspects, Safe Mode actions and tweaks off as on the iPhone 14 Pro Max. The crash log after the run was the same as before it. iOS 18's reports also give the uncaught exception and its message, so the log says more for 3 scenarios |
 | iPhone 11 Pro Max, iOS 26.0, Dopamine rootless | every scenario as in the table, with dev.262 on 2026-12-19: run by run the same as on the other two devices. The crash log after the run held the same entries as before it, with one reported late in another place (fixed in #71). late-crash was placed in CoreFoundation instead of the program's code (fixed in #73) |
+| iPad (8th generation), iPadOS 17.5.1, Dopamine rootless | every scenario as in the table, with dev.272 on 2026-12-19: run by run the same as on the three iPhones. The crash log after the run was the same as before it |
+
+On all four devices, with iOS 16, 17, 18 and 26, rootless and RootHide,
+every run of every scenario ended the same way: the same suspect, the same
+action of Safe Mode and the same tweaks off. Only the wording of some
+reasons differs, since newer reports give the uncaught exception and its
+message.
 
 ## 3. Crashes on the author's devices
 
