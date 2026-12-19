@@ -441,6 +441,13 @@ read.
   tweak and its package. On a jailbroken device that is the test package
   itself, read from the real dpkg database; for Safe Mode, each test tweak
   is given a package of its own. The test deletes the reports it made.
+  When a crash or its report does not come, the real crash checks stop
+  there, since each check counts on the crashes before it. On an iPhone XS
+  Max with iOS 18.1.1, on the third run of the tests within 15 minutes,
+  `crash-target` crashed 12 times and the system wrote reports for 2 of
+  those crashes: it can stop writing reports for a program that crashed
+  many times in a short while, so the test then says to wait and run it
+  again.
 
 Device results:
 
