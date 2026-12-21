@@ -172,7 +172,7 @@ jobs:
           # package per scenario tweak inside the test package.
           lipo -info build/ios-universal/scenarios/burrow-scenarios build/ios-universal/scenarios/ScenarioInject/*.dylib
           dpkg-deb --contents build/packages/com.nexusjb.burrow-tests_*_iphoneos-arm64.deb | grep -c 'scenarios/packages/com.nexusjb.scenario'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: burrow-${{ github.run_number }}
           path: build/packages/*.deb
@@ -188,7 +188,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: burrow-${{ github.run_number }}
           path: dist
@@ -222,7 +222,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: burrow-${{ github.run_number }}
           path: dist
