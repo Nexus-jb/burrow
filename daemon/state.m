@@ -9,7 +9,10 @@
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/stat.h>
+#include <sys/time.h>
+#include <unistd.h>
 
 NSString *BurrowJailbreakRoot(void) {
     static NSString *root;
@@ -85,15 +88,75 @@ NSString *BurrowGuardPath(void) {
     return BurrowJailbreakPath(@"/var/lib/burrow/guard.plist");
 }
 
-NSString *BurrowEngineTrialPath(void) {
-    return BurrowJailbreakPath(@"/var/lib/burrow/engine-trial.plist");
-}
-
-NSString *BurrowEngineGuardPath(void) {
-    return BurrowJailbreakPath(@"/var/lib/burrow/engine-guard.plist");
+NSString *BurrowTweaksOffPath(void) {
+    // Beside the loader settings: every process that loads tweaks can read
+    // that directory.
+    return BurrowJailbreakPath(@"/etc/burrow/tweaks-off");
 }
 
 const NSTimeInterval BurrowTrialLength = 15 * 60;
+
+static NSError *state_error(NSString *description) {
+    return [NSError errorWithDomain:@"BurrowState" code:1 userInfo:@{ NSLocalizedDescriptionKey : description }];
+}
+
+BOOL BurrowStartTrial(NSError **error) {
+    for (NSString *link in @[ BurrowSystemLoaderPath(), BurrowSystemEnginePath() ]) {
+        if (lutimes(link.fileSystemRepresentation, NULL) != 0) {
+            if (error) {
+                *error = state_error([NSString stringWithFormat:@"%@: %s", link, strerror(errno)]);
+            }
+            return NO;
+        }
+    }
+    NSDate *until = [NSDate dateWithTimeIntervalSinceNow:BurrowTrialLength];
+    if (![@{ @"Until" : until } writeToFile:BurrowTrialPath() atomically:YES]) {
+        if (error) {
+            *error = state_error([NSString stringWithFormat:@"%@ cannot be written", BurrowTrialPath()]);
+        }
+        return NO;
+    }
+    return YES;
+}
+
+BOOL BurrowTurnTweaksOff(NSString *reason, NSError **error) {
+    NSFileManager *files = [NSFileManager defaultManager];
+    NSString *marker = BurrowTweaksOffPath();
+    [files createDirectoryAtPath:marker.stringByDeletingLastPathComponent
+        withIntermediateDirectories:YES
+                         attributes:nil
+                              error:NULL];
+    // The marker first: it is what keeps tweaks out.
+    if (![[NSData data] writeToFile:marker atomically:YES]) {
+        if (error) {
+            *error = state_error([NSString stringWithFormat:@"%@ cannot be written", marker]);
+        }
+        return NO;
+    }
+    [@{ @"Date" : [NSDate date], @"Reason" : reason } writeToFile:BurrowGuardPath() atomically:YES];
+    [files removeItemAtPath:BurrowTrialPath() error:NULL];
+    return YES;
+}
+
+BOOL BurrowTurnTweaksBackOn(NSError **error) {
+    NSString *marker = BurrowTweaksOffPath();
+    if (unlink(marker.fileSystemRepresentation) != 0 && errno != ENOENT) {
+        if (error) {
+            *error = state_error([NSString stringWithFormat:@"%@ cannot be removed: %s", marker, strerror(errno)]);
+        }
+        return NO;
+    }
+    [[NSFileManager defaultManager] removeItemAtPath:BurrowGuardPath() error:NULL];
+    return BurrowStartTrial(error);
+}
+
+NSDictionary *BurrowTweaksOffRecord(void) {
+    if (![[NSFileManager defaultManager] fileExistsAtPath:BurrowTweaksOffPath()]) {
+        return nil;
+    }
+    NSDictionary *record = [NSDictionary dictionaryWithContentsOfFile:BurrowGuardPath()];
+    return record ?: @{};
+}
 
 static NSString *real_path(NSString *path) {
     char resolved[PATH_MAX];

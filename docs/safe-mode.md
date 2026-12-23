@@ -262,7 +262,9 @@ turned Foo off everywhere with burrowctl disable
 
 Codling shows the tweaks, the settings and these events with `burrowctl
 json`, which prints one JSON object: the loader and engine in use, the
-guard's trial, whether the settings are valid, `DisabledTweaks` and
+guard's trial, `replacesElleKit` (true: there is no loader to switch to),
+`tweaksOff` with when and why the guard turned every tweak off (or null),
+whether the settings are valid, `DisabledTweaks` and
 `DisabledInProcesses`, every tweak with its filter and package, and the
 events, each with the package Safe Mode turned off when it knows it, and
 the suspect the repeated crash pointed to, which is the same for every
@@ -374,7 +376,7 @@ burrowctl tweaks       every tweak: its package, what its filter is for,
 burrowctl loaded NAME  the tweak loader, hooking engine and tweaks in the
                        running process NAME. Burrow's loader is not mapped
                        once the jailbreak closes it; a process started after
-                       the switch is shown as loaded by it. A tweak that is a
+                       Burrow was installed is shown as loaded by it. A tweak that is a
                        link to a library elsewhere, such as
                        CepheiSpringBoard.dylib, is found by that library.
                        The jailbreak's other code in the process is listed,
@@ -383,21 +385,25 @@ burrowctl loaded NAME  the tweak loader, hooking engine and tweaks in the
 burrowctl check        the hooking engine's symbols the tweaks and their
                        libraries use, and whether Burrow's engine has them;
                        the tweaks and the libraries they load that use the
-                       old arm64e ABI, whether ElleKit's OldABI shim is
+                       old arm64e ABI, whether the OldABI shim is
                        installed, the tweaks with a CoreFoundationVersion
                        range, and the tweak managers; the tweaks, libraries
                        and settings bundles whose arm64e Objective-C
                        metadata (classes, constant strings) is not signed,
                        which crash every arm64e process that loads them
-burrowctl loader burrow|ellekit
-                       which loader /var/jb/usr/lib/TweakLoader.dylib is
-                       (root only)
+burrowctl resume       turn every tweak back on after the guard turned them
+                       off, and start a new 15 minute trial (root only)
+burrowctl trial        start the guard's trial; the package runs it after
+                       each install and update (root only)
 ```
 
 The state lives in `/var/jb/var/lib/burrow` (on RootHide, `var/lib/burrow`
 in its hidden root): `crashes/` for the crash log,
-`safe-mode.plist` for Safe Mode, and `burrowd.plist` for what burrowd has
-read.
+`safe-mode.plist` for Safe Mode, `burrowd.plist` for what burrowd has
+read, `trial.plist` for the end of the guard's trial and `guard.plist` for
+when and why it turned every tweak off. The guard's marker is
+`/var/jb/etc/burrow/tweaks-off`, beside the loader settings
+([loader.md](loader.md#the-guard)).
 
 ## Testing
 

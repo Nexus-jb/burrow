@@ -39,14 +39,14 @@ OBJC := src/objc.c src/objc_stubs.S
 COMPAT := src/compat.c src/symbols.c
 LOADER_TEST_SOURCES := src/loader.c src/jbroot.c daemon/state.m tests/loader/tweak.c tests/loader/target.c tests/loader_tests.c \
 	$(wildcard tests/loader/TweakInject/*.plist) scripts/build-loader-tests.sh tests/ios.entitlements \
-	$(wildcard safemode/*.h safemode/*.m daemon/*.h) daemon/switch.m daemon/inspect.m tests/safemode_tests.m \
+	$(wildcard safemode/*.h safemode/*.m daemon/*.h) daemon/inspect.m tests/safemode_tests.m \
 	tests/safemode/crash_tweak.c \
 	$(wildcard tests/safemode/CrashInject/*.plist tests/safemode/fixtures/*.ips) \
 	tests/safemode/dpkg/status
 DARWIN_LIBRARY := $(PORTABLE) src/hook.c src/memory_darwin.c $(OBJC)
 SERVICE := safemode/crash_report.m safemode/crash_analysis.m safemode/safe_mode.m safemode/crash_log.m \
 	safemode/crash_json.m safemode/packages.m safemode/service.m safemode/tweak_filters.m \
-	daemon/state.m daemon/switch.m daemon/inspect.m src/jbroot.c
+	daemon/state.m daemon/inspect.m src/jbroot.c
 SERVICE_HEADERS := $(wildcard safemode/*.h daemon/*.h)
 SCENARIO_SOURCES := $(wildcard tests/scenarios/*) scripts/build-scenarios.sh $(SERVICE) $(SERVICE_HEADERS) \
 	daemon/burrowd.entitlements tests/ios.entitlements
@@ -78,7 +78,7 @@ PACKAGE_VERSION ?= 0.0.0~dev
 HEADERS := $(wildcard include/burrow/*.h src/*.h)
 MODES := direct island adrp abs adrp-far abs-far
 
-.PHONY: all test test-relocation test-jbroot test-preinst test-loader test-safemode test-scenarios ios-tests ios-tests-package burrow-package clean
+.PHONY: all test test-relocation test-jbroot test-preinst test-package test-loader test-safemode test-scenarios ios-tests ios-tests-package burrow-package clean
 
 all: $(BUILD)/libburrow.a
 
@@ -143,6 +143,10 @@ test-scenarios: $(BUILD)/loader/loader-tests $(BUILD)/scenarios/burrow-scenarios
 # The package's check for an A12 chip or newer.
 test-preinst:
 	sh tests/preinst_tests.sh
+
+# The package with a real apt: Linux only, where apt is.
+test-package:
+	sh tests/package_tests.sh
 
 test: test-relocation test-jbroot test-preinst $(BUILD)/hook-tests $(OBJC_TESTS) $(MEMORY_TESTS) $(LOADER_TESTS)
 	@for mode in $(MODES); do $(RUN) $(BUILD)/hook-tests $$mode || exit 1; done

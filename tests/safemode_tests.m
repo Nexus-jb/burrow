@@ -19,7 +19,6 @@
 #import "safe_mode.h"
 #import "service.h"
 #import "state.h"
-#import "switch.h"
 #import "tweak_filters.h"
 
 #include "jbroot.h"
@@ -33,6 +32,7 @@
 #include <mach-o/nlist.h>
 #include <limits.h>
 #include <math.h>
+#include <signal.h>
 #include <spawn.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1200,7 +1200,7 @@ static void test_guard(NSString *fixtures, NSString *dpkg, NSString *scratch) {
     CHECK(service.guardReason == nil);
     add(@"guard-springboard-2.ips");
     [service scan];
-    CHECK([service.guardReason isEqualToString:@"SpringBoard crashed 2 times soon after Burrow's loader took over"]);
+    CHECK([service.guardReason isEqualToString:@"SpringBoard crashed 2 times soon after Burrow started loading the tweaks"]);
     [service resetGuard];
     CHECK(service.guardReason == nil);
     add(@"guard-loader.ips");
@@ -1256,7 +1256,7 @@ static void test_engine_guard(NSString *fixtures, NSString *dpkg, NSString *scra
         service_for(@"engine-springboard", @[ @"guard-springboard-1.ips", @"guard-springboard-2.ips" ], 15 * 60);
     [springboard scan];
     CHECK([springboard.engineGuardReason
-        isEqualToString:@"SpringBoard crashed 2 times soon after Burrow's engine took over"]);
+        isEqualToString:@"SpringBoard crashed 2 times soon after Burrow started loading the tweaks"]);
     CHECK(springboard.guardReason == nil);
     [springboard resetEngineGuard];
     CHECK(springboard.engineGuardReason == nil);
@@ -1268,237 +1268,12 @@ static void test_engine_guard(NSString *fixtures, NSString *dpkg, NSString *scra
     BurrowService *outside = service_for(@"engine-outside", @[ @"trampoline-crash.ips" ], 15 * 60);
     [outside scan];
     CHECK([outside.engineGuardReason
-        isEqualToString:@"Preferences crashed outside any image, as in a hook's trampoline, soon after Burrow's "
-                        @"engine took over"]);
+        isEqualToString:@"Preferences crashed outside any image, as in a hook's trampoline, soon after Burrow "
+                        @"started loading the tweaks"]);
     // After the trial, a crash outside any image does not count.
     BurrowService *after = service_for(@"engine-after", @[ @"trampoline-crash.ips" ], 60);
     [after scan];
     CHECK(after.engineGuardReason == nil);
-}
-
-static NSString *in_path(NSString *command) {
-    for (NSString *directory in [NSProcessInfo.processInfo.environment[@"PATH"] componentsSeparatedByString:@":"]) {
-        NSString *path = [directory stringByAppendingPathComponent:command];
-        if ([[NSFileManager defaultManager] isExecutableFileAtPath:path]) {
-            return path;
-        }
-    }
-    return nil;
-}
-
-// dpkg-divert: BURROW_TEST_DPKG_DIVERT, which burrow-tests sets to the file
-// on RootHide, where PATH names directories in the hidden root, or the one
-// in PATH.
-static NSString *find_dpkg_divert(void) {
-    NSString *given = NSProcessInfo.processInfo.environment[@"BURROW_TEST_DPKG_DIVERT"];
-    if (given.length) {
-        return given;
-    }
-    return in_path(@"dpkg-divert");
-}
-
-// A path in this program's file system as dpkg-divert names it. RootHide's
-// tools see the hidden root as / and the rest under the directory in
-// BURROW_TEST_TOOLS_ROOTFS, which burrow-tests sets to /rootfs.
-static NSString *for_dpkg_divert(NSString *path) {
-    NSString *rootfs = NSProcessInfo.processInfo.environment[@"BURROW_TEST_TOOLS_ROOTFS"];
-    return rootfs.length ? [rootfs stringByAppendingString:path] : path;
-}
-
-// The loader switch, on a copy of the file tree with its own dpkg database,
-// so the test never touches the system's files.
-static void test_switch(NSString *scratch) {
-    NSString *dpkg_divert = find_dpkg_divert();
-    CHECK(dpkg_divert != nil);
-    if (!dpkg_divert) {
-        fprintf(stderr, "[safemode] the switch tests need dpkg-divert\n");
-        return;
-    }
-    NSFileManager *files = [NSFileManager defaultManager];
-    NSString *root = [scratch stringByAppendingPathComponent:@"switch-root"];
-    NSString *admin = [scratch stringByAppendingPathComponent:@"switch-dpkg"];
-    NSString *lib = [root stringByAppendingPathComponent:@"var/jb/usr/lib"];
-    for (NSString *directory in @[ [lib stringByAppendingPathComponent:@"ellekit"],
-                                   [lib stringByAppendingPathComponent:@"burrow"], admin ]) {
-        [files createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:NULL];
-    }
-    [@"" writeToFile:[admin stringByAppendingPathComponent:@"diversions"] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
-    [@"ElleKit" writeToFile:[lib stringByAppendingPathComponent:@"ellekit/libinjector.dylib"]
-                 atomically:YES
-                   encoding:NSUTF8StringEncoding
-                      error:NULL];
-    NSString *burrow_loader = [lib stringByAppendingPathComponent:@"burrow/BurrowLoader.dylib"];
-    [@"Burrow" writeToFile:burrow_loader atomically:YES encoding:NSUTF8StringEncoding error:NULL];
-    NSString *loader = [lib stringByAppendingPathComponent:@"TweakLoader.dylib"];
-    NSString *diverted = [lib stringByAppendingPathComponent:@"TweakLoader.ellekit.dylib"];
-    [files createSymbolicLinkAtPath:loader withDestinationPath:@"/var/jb/usr/lib/ellekit/libinjector.dylib" error:NULL];
-
-    BurrowSwitch *loader_switch =
-        [[BurrowSwitch alloc] initWithRoot:root
-                                dpkgDivert:@[ dpkg_divert, @"--admindir", for_dpkg_divert(admin), @"--instdir",
-                                              for_dpkg_divert(root) ]];
-    CHECK([loader_switch.loaderOwner isEqualToString:@"ElleKit"]);
-
-    NSError *error = nil;
-    BOOL switched = [loader_switch useBurrowLoader:&error];
-    CHECK(switched);
-    if (!switched) {
-        fprintf(stderr, "[safemode]   %s\n", error.localizedDescription.UTF8String);
-    }
-    CHECK([loader_switch.loaderOwner isEqualToString:@"Burrow"]);
-    CHECK([[files destinationOfSymbolicLinkAtPath:diverted error:NULL]
-        isEqualToString:@"/var/jb/usr/lib/ellekit/libinjector.dylib"]);
-    CHECK([loader_switch useBurrowLoader:NULL]);
-    CHECK([loader_switch.loaderOwner isEqualToString:@"Burrow"]);
-
-    error = nil;
-    BOOL back = [loader_switch useElleKitLoader:&error];
-    CHECK(back);
-    if (!back) {
-        fprintf(stderr, "[safemode]   %s\n", error.localizedDescription.UTF8String);
-    }
-    CHECK([loader_switch.loaderOwner isEqualToString:@"ElleKit"]);
-    CHECK(![files fileExistsAtPath:diverted] && ![files destinationOfSymbolicLinkAtPath:diverted error:NULL]);
-    CHECK([loader_switch useElleKitLoader:NULL]);
-
-    // Without Burrow's loader nothing changes.
-    [files removeItemAtPath:burrow_loader error:NULL];
-    CHECK(![loader_switch useBurrowLoader:NULL]);
-    CHECK([loader_switch.loaderOwner isEqualToString:@"ElleKit"]);
-    CHECK(![files destinationOfSymbolicLinkAtPath:diverted error:NULL]);
-
-    // The hooking engine: three of ElleKit's four links are there.
-    NSString *ellekit = @"/var/jb/usr/lib/libellekit.dylib";
-    [@"ElleKit" writeToFile:[root stringByAppendingPathComponent:ellekit] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
-    NSString *frameworks = [root stringByAppendingPathComponent:@"var/jb/Library/Frameworks/CydiaSubstrate.framework"];
-    NSString *burrow_framework = [lib stringByAppendingPathComponent:@"burrow/CydiaSubstrate.framework"];
-    for (NSString *directory in @[ frameworks, burrow_framework ]) {
-        [files createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:NULL];
-    }
-    NSString *burrow_engine = [burrow_framework stringByAppendingPathComponent:@"CydiaSubstrate"];
-    [@"Burrow" writeToFile:burrow_engine atomically:YES encoding:NSUTF8StringEncoding error:NULL];
-    NSArray<NSString *> *links = @[ [frameworks stringByAppendingPathComponent:@"CydiaSubstrate"],
-                                    [lib stringByAppendingPathComponent:@"libsubstrate.dylib"],
-                                    [lib stringByAppendingPathComponent:@"libhooker.dylib"] ];
-    for (NSString *link in links) {
-        [files createSymbolicLinkAtPath:link withDestinationPath:ellekit error:NULL];
-    }
-    NSString *blackjack = [lib stringByAppendingPathComponent:@"libblackjack.dylib"];
-    CHECK([loader_switch.engineOwner isEqualToString:@"ElleKit"]);
-    error = nil;
-    switched = [loader_switch useBurrowEngine:&error];
-    CHECK(switched);
-    if (!switched) {
-        fprintf(stderr, "[safemode]   %s\n", error.localizedDescription.UTF8String);
-    }
-    CHECK([loader_switch.engineOwner isEqualToString:@"Burrow"]);
-    CHECK([[files destinationOfSymbolicLinkAtPath:[frameworks stringByAppendingPathComponent:@"CydiaSubstrate.ellekit"]
-                                            error:NULL] isEqualToString:ellekit]);
-    CHECK([[files destinationOfSymbolicLinkAtPath:[lib stringByAppendingPathComponent:@"libhooker.ellekit.dylib"]
-                                            error:NULL] isEqualToString:ellekit]);
-    CHECK(![files destinationOfSymbolicLinkAtPath:blackjack error:NULL]);
-    error = nil;
-    back = [loader_switch useElleKitEngine:&error];
-    CHECK(back);
-    if (!back) {
-        fprintf(stderr, "[safemode]   %s\n", error.localizedDescription.UTF8String);
-    }
-    CHECK([loader_switch.engineOwner isEqualToString:@"ElleKit"]);
-    for (NSString *link in links) {
-        CHECK([[files destinationOfSymbolicLinkAtPath:link error:NULL] isEqualToString:ellekit]);
-    }
-    CHECK(![files destinationOfSymbolicLinkAtPath:[lib stringByAppendingPathComponent:@"libhooker.ellekit.dylib"]
-                                            error:NULL]);
-    CHECK([loader_switch useElleKitEngine:NULL]);
-    // Without Burrow's engine nothing changes.
-    [files removeItemAtPath:burrow_engine error:NULL];
-    CHECK(![loader_switch useBurrowEngine:NULL]);
-    CHECK([loader_switch.engineOwner isEqualToString:@"ElleKit"]);
-}
-
-// The switch on RootHide: the file tree from the hidden root, dpkg-divert
-// naming that root as /, and links relative to their directory, which
-// still work when the root moves.
-static void test_roothide_switch(NSString *scratch) {
-    NSString *dpkg_divert = find_dpkg_divert();
-    if (!dpkg_divert) {
-        return;  // test_switch reported it
-    }
-    NSFileManager *files = [NSFileManager defaultManager];
-    NSString *root = [scratch stringByAppendingPathComponent:@"roothide-switch/.jbroot-0123456789ABCDEF"];
-    NSString *admin = [scratch stringByAppendingPathComponent:@"roothide-switch/dpkg"];
-    NSString *lib = [root stringByAppendingPathComponent:@"usr/lib"];
-    NSString *frameworks = [root stringByAppendingPathComponent:@"Library/Frameworks/CydiaSubstrate.framework"];
-    NSString *burrow_framework = [lib stringByAppendingPathComponent:@"burrow/CydiaSubstrate.framework"];
-    for (NSString *directory in @[ [lib stringByAppendingPathComponent:@"ellekit"], burrow_framework, frameworks, admin ]) {
-        [files createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:NULL];
-    }
-    [@"" writeToFile:[admin stringByAppendingPathComponent:@"diversions"] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
-    [@"ElleKit loader" writeToFile:[lib stringByAppendingPathComponent:@"ellekit/libinjector.dylib"]
-                        atomically:YES
-                          encoding:NSUTF8StringEncoding
-                             error:NULL];
-    [@"Burrow loader" writeToFile:[lib stringByAppendingPathComponent:@"burrow/BurrowLoader.dylib"]
-                       atomically:YES
-                         encoding:NSUTF8StringEncoding
-                            error:NULL];
-    [@"ElleKit engine" writeToFile:[lib stringByAppendingPathComponent:@"libellekit.dylib"]
-                        atomically:YES
-                          encoding:NSUTF8StringEncoding
-                             error:NULL];
-    [@"Burrow engine" writeToFile:[burrow_framework stringByAppendingPathComponent:@"CydiaSubstrate"]
-                       atomically:YES
-                         encoding:NSUTF8StringEncoding
-                            error:NULL];
-    NSString *loader = [lib stringByAppendingPathComponent:@"TweakLoader.dylib"];
-    NSString *substrate = [frameworks stringByAppendingPathComponent:@"CydiaSubstrate"];
-    NSString *libsubstrate = [lib stringByAppendingPathComponent:@"libsubstrate.dylib"];
-    [files createSymbolicLinkAtPath:loader withDestinationPath:@"ellekit/libinjector.dylib" error:NULL];
-    [files createSymbolicLinkAtPath:substrate withDestinationPath:@"../../../usr/lib/libellekit.dylib" error:NULL];
-    [files createSymbolicLinkAtPath:libsubstrate withDestinationPath:@"libellekit.dylib" error:NULL];
-
-    BurrowSwitch *hidden = [[BurrowSwitch alloc] initWithFiles:root
-                                                         tools:@""
-                                                 relativeLinks:YES
-                                                    dpkgDivert:@[ dpkg_divert, @"--admindir", for_dpkg_divert(admin),
-                                                                  @"--instdir", for_dpkg_divert(root) ]];
-    CHECK([hidden.loaderOwner isEqualToString:@"ElleKit"]);
-    CHECK([hidden.engineOwner isEqualToString:@"ElleKit"]);
-
-    NSError *error = nil;
-    BOOL switched = [hidden useBurrowLoader:&error] && [hidden useBurrowEngine:&error];
-    CHECK(switched);
-    if (!switched) {
-        fprintf(stderr, "[safemode]   RootHide: %s\n", error.localizedDescription.UTF8String);
-    }
-    CHECK([hidden.loaderOwner isEqualToString:@"Burrow"]);
-    CHECK([hidden.engineOwner isEqualToString:@"Burrow"]);
-    CHECK([[files destinationOfSymbolicLinkAtPath:loader error:NULL] isEqualToString:@"burrow/BurrowLoader.dylib"]);
-    CHECK([[files destinationOfSymbolicLinkAtPath:substrate error:NULL]
-        isEqualToString:@"../../../usr/lib/burrow/CydiaSubstrate.framework/CydiaSubstrate"]);
-    CHECK([[files destinationOfSymbolicLinkAtPath:libsubstrate error:NULL]
-        isEqualToString:@"burrow/CydiaSubstrate.framework/CydiaSubstrate"]);
-    // The links lead to Burrow's files, and the diverted ones to ElleKit's.
-    CHECK([[NSString stringWithContentsOfFile:loader encoding:NSUTF8StringEncoding error:NULL] isEqualToString:@"Burrow loader"]);
-    CHECK([[NSString stringWithContentsOfFile:substrate encoding:NSUTF8StringEncoding error:NULL] isEqualToString:@"Burrow engine"]);
-    CHECK([[NSString stringWithContentsOfFile:[lib stringByAppendingPathComponent:@"TweakLoader.ellekit.dylib"]
-                                     encoding:NSUTF8StringEncoding
-                                        error:NULL] isEqualToString:@"ElleKit loader"]);
-    CHECK([[NSString stringWithContentsOfFile:[frameworks stringByAppendingPathComponent:@"CydiaSubstrate.ellekit"]
-                                     encoding:NSUTF8StringEncoding
-                                        error:NULL] isEqualToString:@"ElleKit engine"]);
-
-    error = nil;
-    BOOL back = [hidden useElleKitLoader:&error] && [hidden useElleKitEngine:&error];
-    CHECK(back);
-    if (!back) {
-        fprintf(stderr, "[safemode]   RootHide: %s\n", error.localizedDescription.UTF8String);
-    }
-    CHECK([hidden.loaderOwner isEqualToString:@"ElleKit"]);
-    CHECK([hidden.engineOwner isEqualToString:@"ElleKit"]);
-    CHECK([[files destinationOfSymbolicLinkAtPath:loader error:NULL] isEqualToString:@"ellekit/libinjector.dylib"]);
-    CHECK([[files destinationOfSymbolicLinkAtPath:substrate error:NULL] isEqualToString:@"../../../usr/lib/libellekit.dylib"]);
-    CHECK([[files destinationOfSymbolicLinkAtPath:libsubstrate error:NULL] isEqualToString:@"libellekit.dylib"]);
 }
 
 // A thin 64-bit Mach-O library with the given cpusubtype and load
@@ -1757,6 +1532,39 @@ static void test_inspect(NSString *scratch) {
         return [path.lastPathComponent isEqualToString:executable];
     }];
     CHECK(found != NSNotFound);
+}
+
+// What the guard does to SpringBoard after it turns every tweak off: this
+// program, started again to wait, stands in for SpringBoard.
+static void test_ask_to_quit(NSString *scratch) {
+    NSString *me = NSBundle.mainBundle.executablePath;
+    NSDate *before = [NSDate date];
+    usleep(2000);
+    char *argv[] = { (char *)me.fileSystemRepresentation, (char *)"--wait-for-signal", NULL };
+    pid_t waiter = 0;
+    CHECK(posix_spawn(&waiter, argv[0], NULL, NULL, argv, environ) == 0);
+    if (waiter <= 0) {
+        return;
+    }
+    // Started after the date: left running.
+    CHECK(BurrowAskToQuit(me, before).count == 0);
+    // Another file with the same name, and a path with no file: nothing.
+    NSString *other = [scratch stringByAppendingPathComponent:me.lastPathComponent];
+    [[NSData data] writeToFile:other atomically:YES];
+    CHECK(BurrowAskToQuit(other, [NSDate dateWithTimeIntervalSinceNow:1]).count == 0);
+    CHECK(BurrowAskToQuit([scratch stringByAppendingPathComponent:@"none"], [NSDate dateWithTimeIntervalSinceNow:1])
+              .count == 0);
+    // Started before the date: asked to quit with SIGTERM, and this process,
+    // the same program, is not.
+    NSArray<NSNumber *> *asked = BurrowAskToQuit(me, [NSDate dateWithTimeIntervalSinceNow:1]);
+    CHECK([asked isEqualToArray:@[ @(waiter) ]]);
+    if (![asked containsObject:@(waiter)]) {
+        kill(waiter, SIGKILL);
+    }
+    int status = 0;
+    while (waitpid(waiter, &status, 0) < 0 && errno == EINTR) {
+    }
+    CHECK(WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM);
 }
 
 // A thin arm64e library with two classes, laid out as a linker does: the
@@ -2231,6 +2039,11 @@ static void test_tweak_injection(NSString *scratch) {
 
 int main(int argc, char **argv) {
     @autoreleasepool {
+        // Started again by test_ask_to_quit, to be asked to quit.
+        if (argc == 2 && strcmp(argv[1], "--wait-for-signal") == 0) {
+            sleep(60);
+            return 3;
+        }
         if (argc != 2) {
             fprintf(stderr, "usage: %s <dir>\n", argv[0]);
             return 2;
@@ -2258,9 +2071,8 @@ int main(int argc, char **argv) {
         test_engine_guard([dir stringByAppendingPathComponent:@"safemode-fixtures"],
                           [dir stringByAppendingPathComponent:@"safemode-dpkg"], scratch);
         test_tweak_filters([dir stringByAppendingPathComponent:@"safemode-fixtures"], scratch);
-        test_switch(scratch);
-        test_roothide_switch(scratch);
         test_inspect(scratch);
+        test_ask_to_quit(scratch);
         test_class_signing(scratch);
         test_tweak_injection(scratch);
         test_real_crashes(dir, scratch);

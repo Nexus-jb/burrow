@@ -109,7 +109,7 @@ done
 rm "$filter"
 
 service="safemode/crash_report.m safemode/crash_analysis.m safemode/safe_mode.m safemode/crash_log.m
-safemode/crash_json.m safemode/packages.m safemode/service.m safemode/tweak_filters.m daemon/state.m daemon/switch.m
+safemode/crash_json.m safemode/packages.m safemode/service.m safemode/tweak_filters.m daemon/state.m
 daemon/inspect.m src/jbroot.c"
 # shellcheck disable=SC2086
 "$@" $warnings -std=gnu11 -O2 -g -fobjc-arc -Iinclude -Isrc -Isafemode -Idaemon tests/scenarios/runner.m $service \

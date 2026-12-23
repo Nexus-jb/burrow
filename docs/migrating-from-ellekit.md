@@ -1,27 +1,31 @@
 # Moving from ElleKit to Burrow
 
-Burrow installs beside ElleKit and changes nothing until you switch. You
-switch two parts, one after the other: first the tweak loader, which picks
-the tweaks for each process, then the hooking engine, which tweaks call to
-hook. After each switch, Burrow watches for 15 minutes, and goes back to
-ElleKit by itself if SpringBoard keeps crashing. No tweak needs to be
-rebuilt, and you can go back at any time.
+Burrow takes ElleKit's place. Its package provides what ElleKit's provides,
+`mobilesubstrate` and `org.coolstar.libhooker`, and conflicts with ElleKit,
+so installing Burrow removes ElleKit and keeps every tweak that depends on
+it. From then on Burrow's loader picks the tweaks for each process and
+Burrow's engine hooks for them. No tweak needs to be rebuilt, and you can
+go back at any time.
 
 The first half of this guide is for users; the second, for tweak
 developers.
 
 ## Before you start
 
-- A rootless or RootHide jailbreak on iOS 15 or later, on an A12 chip or
-  newer. On RootHide every `/var/jb` path below is the same path in its
-  hidden root.
-- Install Burrow. It changes nothing until you switch: its daemon,
-  `burrowd`, keeps the crash log.
-- Optionally, run `burrowctl check` as root. It reads every tweak and lists:
+- Dopamine or RootHide Dopamine on iOS 15 or later, on an A12 chip or
+  newer. Burrow relies on the jailbreak to load `usr/lib/TweakLoader.dylib`
+  from its root into every new process, as both do, and the package does
+  not install where Dopamine's marker, `.installed_dopamine`, is missing. On
+  RootHide every `/var/jb` path below is the same path in its hidden root.
+- Optionally, with ElleKit still installed, look at what your tweaks need.
+  Burrow's engine has the Cydia Substrate, libhooker and libblackjack
+  functions that [api.md](api.md) lists, but not `libsubstitute`'s: a tweak
+  that links `libsubstitute` does not load under Burrow. Once Burrow is
+  installed, `burrowctl check` as root reads every tweak and lists:
   - the hooking functions they use, and whether Burrow's engine has each
     one;
-  - tweaks built with the old arm64e ABI, which need ElleKit's `OldABI.dylib`
-    under Burrow, as under ElleKit;
+  - tweaks built with the old arm64e ABI, which need the old ABI shim
+    (`/var/jb/usr/lib/ellekit/OldABI.dylib`) under Burrow, as under ElleKit;
   - tweaks whose filters give two `CoreFoundationVersion` numbers, which
     neither ElleKit nor Burrow loads;
   - tweaks, the libraries they load, and settings bundles whose arm64e
@@ -32,77 +36,77 @@ developers.
     arm64e process that loads it, under any loader. Burrow's loader skips
     such a tweak in arm64e processes.
 
-## 1. Switch the tweak loader
+## Installing Burrow
 
-In Codling, tap the gear on the Sources tab, open System, then Burrow, and
-tap **Use Burrow's Loader**. Or, as root:
+Install the `com.nexusjb.burrow` package with your package manager. The
+package manager shows that ElleKit is removed; confirm. Then restart
+SpringBoard, so that it loads with Burrow. New processes get their tweaks
+from Burrow; running ones keep theirs until they restart.
+
+What the package does:
+
+- Its preinst checks the chip and the jailbreak. When
+  `Library/MobileSubstrate/DynamicLibraries` is a directory, its files move
+  into `usr/lib/TweakInject` first, as ElleKit's package does it. An older
+  Burrow that diverted ElleKit's files has its links and diversions taken
+  away.
+- It owns the files the jailbreak and the tweaks use, as ElleKit's package
+  did: `usr/lib/TweakLoader.dylib` leads to Burrow's loader;
+  `Library/Frameworks/CydiaSubstrate.framework/CydiaSubstrate`,
+  `usr/lib/libsubstrate.dylib`, `usr/lib/libhooker.dylib` and
+  `usr/lib/libblackjack.dylib` lead to Burrow's engine; and
+  `Library/MobileSubstrate/DynamicLibraries` leads to `usr/lib/TweakInject`.
+- Safe Mode and per-app settings work from the start: in Codling, you can
+  turn a tweak off in one app.
+
+## The guard
+
+There is no other loader for Burrow to go back to, so when Burrow fails,
+it turns every tweak off instead, and the device keeps working without
+tweaks:
+
+- for 15 minutes after each install and update of Burrow, when SpringBoard
+  crashes twice, or a process crashes outside any library, as in a hook's
+  trampoline;
+- at any time, when a process crashes inside Burrow's loader or engine with
+  no tweak suspected.
+
+The loader looks for the guard's marker, `/var/jb/etc/burrow/tweaks-off`,
+before anything else, so while it is there none of Burrow's code that
+crashed runs again. The guard then restarts SpringBoard, which comes back
+without tweaks. `burrowctl status` and Codling's Burrow screen say when
+and why. To turn the tweaks back on, as root:
 
 ```sh
-burrowctl loader burrow
+burrowctl resume
 ```
 
-Then restart SpringBoard, so that it loads with Burrow's loader. New
-processes get their tweaks from Burrow's loader; running ones keep theirs
-until they restart.
+Then restart SpringBoard. The guard watches closely for another 15
+minutes. If the tweaks keep failing, go back to ElleKit (below) and report
+the crash to Burrow.
 
-What changes:
-
-- ElleKit's `TweakLoader.dylib` is moved aside with `dpkg-divert`, so an
-  ElleKit update does not bring it back, and Burrow's loader takes its
-  place. ElleKit stays the hooking engine.
-- Safe Mode starts working. When a tweak crashes a process, Safe Mode turns
-  that tweak off in that process only, and says why.
-- Per-app settings start working: in Codling, you can turn a tweak off in
-  one app.
-
-For the next 15 minutes, `burrowd` goes back to ElleKit's loader by itself
-if SpringBoard crashes twice. At any time, it also goes back when a process
-crashes inside Burrow's loader with no tweak suspected.
-
-## 2. Switch the hooking engine
-
-Once Burrow's loader is in use, as root:
-
-```sh
-burrowctl engine burrow
-```
-
-Then restart SpringBoard. Each of ElleKit's engine files that is there is
-moved aside, all of them or none: `CydiaSubstrate.framework`,
-`libsubstrate.dylib`, `libhooker.dylib` and `libblackjack.dylib`. Burrow's
-engine takes their place. `libsubstitute` stays ElleKit's, since Burrow does
-not provide its functions.
-
-The engine has its own 15 minute trial. `burrowd` goes back to ElleKit's
-engine if SpringBoard crashes twice, or if a process crashes outside any
-library, as in a hook's trampoline. At any time, it also goes back when a
-process crashes inside Burrow's engine with no tweak suspected.
+Dopamine's own way out stays too: turning tweak injection off in its
+settings loads no tweak loader at all.
 
 ## Checking what is in use
 
 ```sh
-burrowctl status            # the loader and engine in use, Safe Mode and the trial
+burrowctl status            # the loader and engine in use, Safe Mode and the guard
 burrowctl loaded SpringBoard  # the loader, engine and tweaks in SpringBoard now
 burrowctl tweaks            # every tweak: where it runs, its crashes, where it is off
 burrowctl events            # what Safe Mode turned off, and why
 burrowctl enable TWEAK      # turn a tweak back on
 ```
 
-Codling's Burrow screen shows the same: the loader in use, the trial, Safe
-Mode's events, and every tweak, with a switch for each app.
+Codling's Burrow screen shows the same: the guard, Safe Mode's events, and
+every tweak, with a switch for each app.
 
 ## Going back
 
-Go back to ElleKit's engine first, then to its loader, as root:
-
-```sh
-burrowctl engine ellekit
-burrowctl loader ellekit
-```
-
-Or, for the loader, tap **Go Back to ElleKit's Loader** in Codling. Restart
-SpringBoard afterwards. Removing the Burrow package does both itself before
-it removes anything.
+Install the `ellekit` package. ElleKit conflicts with Burrow, so the package
+manager removes Burrow and keeps your tweaks. Restart SpringBoard
+afterwards. Removing Burrow without installing ElleKit leaves no tweak
+loader, and the package manager also removes the tweaks that need one.
 
 ## For tweak developers
 
@@ -115,8 +119,9 @@ they load today. These are the differences you may notice.
 - **Filters** combine as in ElleKit: `CoreFoundationVersion`, when present,
   must match, and then any one of `Bundles`, `Classes` and `Executables` is
   enough. `Mode` is accepted and changes nothing.
-- **The old arm64e ABI.** Burrow's loader opens ElleKit's `OldABI.dylib`
-  before the first tweak, as ElleKit's does. When the shim is not
+- **The old arm64e ABI.** Burrow's loader opens the old ABI shim,
+  `OldABI.dylib`, from ElleKit's path before the first tweak, as ElleKit's
+  loader does. When the shim is not
   installed, Burrow skips arm64e tweaks built only with the old ABI and logs
   why, where ElleKit's loader would load them and crash. Rebuild with a
   current toolchain to drop the dependency.

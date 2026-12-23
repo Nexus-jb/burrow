@@ -135,14 +135,14 @@ static BOOL outside_images(BurrowCrashFrame *frame) {
     BOOL trial = self.engineTrialUntil && [report.date compare:self.engineTrialUntil] != NSOrderedDescending;
     if (trial && report.crashedThreadFrames.count && outside_images(report.crashedThreadFrames.firstObject)) {
         _engineGuardReason = [NSString
-            stringWithFormat:@"%@ crashed outside any image, as in a hook's trampoline, soon after Burrow's engine took over",
+            stringWithFormat:@"%@ crashed outside any image, as in a hook's trampoline, soon after Burrow started loading the tweaks",
                              report.processName];
         return;
     }
     if (trial && [report.processName isEqualToString:@"SpringBoard"] &&
         ++_engineSpringBoardCrashes >= GuardSpringBoardCrashes) {
         _engineGuardReason =
-            [NSString stringWithFormat:@"SpringBoard crashed %lu times soon after Burrow's engine took over",
+            [NSString stringWithFormat:@"SpringBoard crashed %lu times soon after Burrow started loading the tweaks",
                                        (unsigned long)_engineSpringBoardCrashes];
     }
 }
@@ -165,7 +165,7 @@ static BOOL outside_images(BurrowCrashFrame *frame) {
     if ([report.processName isEqualToString:@"SpringBoard"] && self.guardTrialUntil &&
         [report.date compare:self.guardTrialUntil] != NSOrderedDescending &&
         ++_springBoardCrashes >= GuardSpringBoardCrashes) {
-        _guardReason = [NSString stringWithFormat:@"SpringBoard crashed %lu times soon after Burrow's loader took over",
+        _guardReason = [NSString stringWithFormat:@"SpringBoard crashed %lu times soon after Burrow started loading the tweaks",
                                                   (unsigned long)_springBoardCrashes];
     }
 }

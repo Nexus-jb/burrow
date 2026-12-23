@@ -399,6 +399,28 @@ int main(int argc, char **argv) {
         unsetenv("BURROW_TEST_SET_VARIABLE");
     }
     unlink(settings);
+
+    // The guard's marker: while it is there nothing loads, in any process;
+    // once it is gone, everything loads again.
+    char marker[PATH_MAX];
+    if (!join(marker, scratch, "tweaks-off")) {
+        fprintf(stderr, "[loader] path too long\n");
+        return 1;
+    }
+    setenv("BURROW_TEST_TWEAKS_OFF", marker, 1);
+    FILE *made = fopen(marker, "w");
+    if (!made || fclose(made) != 0) {
+        fprintf(stderr, "[loader] cannot make the guard's marker: %s\n", strerror(errno));
+        failures++;
+    } else {
+        expect("the guard's marker", "loader-target", plain, loader, "");
+        expect("the guard's marker", "LoaderTarget.app", app, loader, "");
+    }
+    unlink(marker);
+    expect("the guard's marker removed", "loader-target", plain, loader, PLAIN_ALL);
+    expect("the guard's marker removed", "LoaderTarget.app", app, loader, APP_ALL);
+    unsetenv("BURROW_TEST_TWEAKS_OFF");
+
     test_roothide(dir, scratch, plain, tweaks, shim);
     test_old_abi(loader, scratch);
     remove_tree(scratch);

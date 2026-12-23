@@ -26,9 +26,6 @@
 //                             package managers
 //   burrowctl tweaks          every tweak: what it is for, where it runs now,
 //                             its crashes, and where it is turned off
-//   burrowctl engine burrow|ellekit
-//                             which hooking engine the tweaks get (root only;
-//                             Burrow's needs Burrow's loader)
 //   burrowctl check           the hooking engine's symbols the tweaks use, and
 //                             whether Burrow's engine has them; the tweaks
 //                             and libraries that need the old arm64e ABI shim
@@ -38,9 +35,15 @@
 //                             managers
 //   burrowctl why NAME|FILE   the newest crash report of the process NAME, or
 //                             the report FILE: what happened, and where
-//   burrowctl loader burrow   make Burrow's loader the system's tweak loader
-//                             for new processes, with the guard watching
-//   burrowctl loader ellekit  go back to ElleKit's loader
+//   burrowctl resume          turn every tweak back on after the guard turned
+//                             them off, and watch SpringBoard closely again
+//                             (root only)
+//   burrowctl trial           start the guard's trial; the package runs it
+//                             after each install and upgrade (root only)
+//
+// Burrow replaces ElleKit: the package's links make Burrow's loader and
+// engine the system's. There is no other loader to switch to, so when
+// Burrow fails, the guard turns every tweak off.
 
 #import <Foundation/Foundation.h>
 
@@ -51,7 +54,6 @@
 #import "safe_mode.h"
 #import "service.h"
 #import "state.h"
-#import "switch.h"
 #import "tweak_filters.h"
 
 #include "objc_signing.h"
@@ -146,28 +148,17 @@ static int status(BurrowServicePaths *paths) {
     } else {
         print(@"Safe Mode:       off until Burrow's loader loads the tweaks");
     }
+    NSDictionary *off = BurrowTweaksOffRecord();
     NSDictionary *trial = [NSDictionary dictionaryWithContentsOfFile:BurrowTrialPath()];
-    NSDictionary *went_back = [NSDictionary dictionaryWithContentsOfFile:BurrowGuardPath()];
-    if (since && [trial[@"Until"] isKindOfClass:[NSDate class]] && [trial[@"Until"] timeIntervalSinceNow] > 0) {
+    if (off) {
+        print([NSString stringWithFormat:@"Guard:           turned every tweak off on %@: %@ "
+                                         @"(sudo burrowctl resume turns them back on)",
+                                         format_date(off[@"Date"]), off[@"Reason"] ?: @"no reason recorded"]);
+    } else if (since && [trial[@"Until"] isKindOfClass:[NSDate class]] && [trial[@"Until"] timeIntervalSinceNow] > 0) {
         print([NSString stringWithFormat:@"Guard:           watching SpringBoard closely until %@",
                                          format_date(trial[@"Until"])]);
     } else if (since) {
-        print(@"Guard:           watching for crashes in Burrow's loader");
-    } else if (went_back) {
-        print([NSString stringWithFormat:@"Guard:           went back to ElleKit on %@: %@", format_date(went_back[@"Date"]),
-                                         went_back[@"Reason"]]);
-    }
-    NSDate *engine_since = BurrowEngineActiveSince();
-    NSDictionary *engine_trial = [NSDictionary dictionaryWithContentsOfFile:BurrowEngineTrialPath()];
-    NSDictionary *engine_back = [NSDictionary dictionaryWithContentsOfFile:BurrowEngineGuardPath()];
-    if (engine_since && [engine_trial[@"Until"] isKindOfClass:[NSDate class]] &&
-        [engine_trial[@"Until"] timeIntervalSinceNow] > 0) {
-        print([NSString stringWithFormat:@"Engine guard:    watching closely until %@", format_date(engine_trial[@"Until"])]);
-    } else if (engine_since) {
-        print(@"Engine guard:    watching for crashes in Burrow's engine");
-    } else if (engine_back) {
-        print([NSString stringWithFormat:@"Engine guard:    went back to ElleKit's engine on %@: %@",
-                                         format_date(engine_back[@"Date"]), engine_back[@"Reason"]]);
+        print(@"Guard:           watching for crashes inside Burrow");
     }
     return 0;
 }
@@ -534,11 +525,13 @@ static int check(BurrowServicePaths *paths) {
                                                                                 : @"has every one of them"]);
     }
     if (lacking.count || !engine) {
-        print(@"Switching the hooking engine to Burrow's would break the tweaks that need what it lacks.");
+        print(@"The tweaks that need what Burrow's engine lacks fail when they hook; their developers can use a "
+              @"function it has.");
         return 1;
     }
     if ((old.count || oldLibraries.count) && !shim) {
-        print(@"Tweaks with the old arm64e ABI crash arm64e processes without the shim.");
+        print(@"Tweaks with the old arm64e ABI need the shim in arm64e processes; without it Burrow's loader "
+              @"skips them there.");
         return 1;
     }
     if (unsignedClasses.count || unsignedBundles.count) {
@@ -550,49 +543,53 @@ static int check(BurrowServicePaths *paths) {
     return 0;
 }
 
-static int loader(NSString *which) {
+// burrowctl loader and engine switched between ElleKit's files and
+// Burrow's before Burrow replaced ElleKit. A package manager that still
+// offers the switch gets this answer.
+static int replaced(NSString *what) {
+    print([NSString stringWithFormat:@"Burrow is the system's %@ and replaces ElleKit, so there is nothing to switch. "
+                                     @"To use ElleKit, install it: that removes Burrow and keeps your tweaks.",
+                                     what]);
+    return 1;
+}
+
+static int trial_command(void) {
     if (geteuid() != 0) {
-        print(@"Switching the tweak loader needs root.");
+        print(@"Starting the guard's trial needs root.");
         return 1;
     }
-    BurrowSwitch *system_switch = [BurrowSwitch systemSwitch];
     NSError *error = nil;
-    if ([which isEqualToString:@"burrow"]) {
-        // Installing the package restarts burrowd, which takes a moment;
-        // a switch typed right after the install waits for it.
-        for (int tries = 0; !BurrowDaemonPID() && tries < 20; tries++) {
-            usleep(500000);
-        }
-        if (!BurrowDaemonPID()) {
-            print(@"burrowd is not running, and the guard needs it. Reinstall the Burrow package first.");
-            return 1;
-        }
-        NSDate *until = [NSDate dateWithTimeIntervalSinceNow:BurrowTrialLength];
-        [[NSFileManager defaultManager] removeItemAtPath:BurrowGuardPath() error:NULL];
-        if (![@{ @"Until" : until } writeToFile:BurrowTrialPath() atomically:YES] ||
-            ![system_switch useBurrowLoader:&error]) {
-            [[NSFileManager defaultManager] removeItemAtPath:BurrowTrialPath() error:NULL];
-            print([NSString stringWithFormat:@"The tweak loader did not change: %@",
-                                             error.localizedDescription ?: @"the guard cannot be set up"]);
-            return 1;
-        }
-        print(@"Burrow's loader now loads tweaks into new processes.");
-        print([NSString stringWithFormat:@"Until %@, burrowd goes back to ElleKit's loader by itself if SpringBoard "
-                                         @"crashes twice, and at any time if a process crashes inside Burrow's loader with no tweak suspected.",
-                                         format_date(until)]);
-        print(@"Respring to load SpringBoard with it: killall SpringBoard");
+    if (!BurrowStartTrial(&error)) {
+        print([NSString stringWithFormat:@"The guard's trial did not start: %@", error.localizedDescription]);
+        return 1;
+    }
+    NSDictionary *trial = [NSDictionary dictionaryWithContentsOfFile:BurrowTrialPath()];
+    print([NSString stringWithFormat:@"Until %@, burrowd turns every tweak off if SpringBoard crashes twice, and at "
+                                     @"any time if a process crashes inside Burrow with no tweak suspected.",
+                                     format_date(trial[@"Until"])]);
+    return 0;
+}
+
+static int resume_command(void) {
+    if (geteuid() != 0) {
+        print(@"Turning the tweaks back on needs root.");
+        return 1;
+    }
+    NSDictionary *off = BurrowTweaksOffRecord();
+    if (!off) {
+        print(@"The guard has not turned the tweaks off.");
         return 0;
     }
-    if ([which isEqualToString:@"ellekit"]) {
-        if (![system_switch useElleKitLoader:&error]) {
-            print([NSString stringWithFormat:@"The tweak loader did not change: %@", error.localizedDescription]);
-            return 1;
-        }
-        [[NSFileManager defaultManager] removeItemAtPath:BurrowTrialPath() error:NULL];
-        print(@"ElleKit's loader loads tweaks into new processes again. Respring to load SpringBoard with it.");
-        return 0;
+    NSError *error = nil;
+    if (!BurrowTurnTweaksBackOn(&error)) {
+        print([NSString stringWithFormat:@"The tweaks are still off: %@", error.localizedDescription]);
+        return 1;
     }
-    return 2;
+    NSDictionary *trial = [NSDictionary dictionaryWithContentsOfFile:BurrowTrialPath()];
+    print(@"Tweaks load again into new processes. Respring to load SpringBoard with them: killall SpringBoard");
+    print([NSString stringWithFormat:@"Until %@, burrowd turns every tweak off again if SpringBoard crashes twice.",
+                                     format_date(trial[@"Until"])]);
+    return 0;
 }
 
 // A filter's list for people, or nil without one.
@@ -766,55 +763,6 @@ static int tweaks_report(BurrowServicePaths *paths) {
     return 0;
 }
 
-static int engine(NSString *which) {
-    if (geteuid() != 0) {
-        print(@"Switching the hooking engine needs root.");
-        return 1;
-    }
-    BurrowSwitch *system_switch = [BurrowSwitch systemSwitch];
-    NSError *error = nil;
-    if ([which isEqualToString:@"burrow"]) {
-        // Safe Mode and the guard work through Burrow's loader and burrowd.
-        if (![[system_switch loaderOwner] isEqualToString:@"Burrow"]) {
-            print(@"Switch the tweak loader first: burrowctl loader burrow");
-            return 1;
-        }
-        for (int tries = 0; !BurrowDaemonPID() && tries < 20; tries++) {
-            usleep(500000);
-        }
-        if (!BurrowDaemonPID()) {
-            print(@"burrowd is not running, and the guard needs it. Reinstall the Burrow package first.");
-            return 1;
-        }
-        NSDate *until = [NSDate dateWithTimeIntervalSinceNow:BurrowTrialLength];
-        [[NSFileManager defaultManager] removeItemAtPath:BurrowEngineGuardPath() error:NULL];
-        if (![@{ @"Until" : until } writeToFile:BurrowEngineTrialPath() atomically:YES] ||
-            ![system_switch useBurrowEngine:&error]) {
-            [[NSFileManager defaultManager] removeItemAtPath:BurrowEngineTrialPath() error:NULL];
-            print([NSString stringWithFormat:@"The hooking engine did not change: %@",
-                                             error.localizedDescription ?: @"the trial cannot be recorded"]);
-            return 1;
-        }
-        print(@"Burrow's engine now hooks for the tweaks in new processes.");
-        print([NSString stringWithFormat:@"Until %@, burrowd goes back to ElleKit's engine by itself if SpringBoard "
-                                         @"crashes twice or a process crashes outside any image, and at any time if a "
-                                         @"process crashes inside Burrow's engine with no tweak suspected.",
-                                         format_date(until)]);
-        print(@"Respring to load SpringBoard with it: killall SpringBoard");
-        return 0;
-    }
-    if ([which isEqualToString:@"ellekit"]) {
-        if (![system_switch useElleKitEngine:&error]) {
-            print([NSString stringWithFormat:@"The hooking engine did not change: %@", error.localizedDescription]);
-            return 1;
-        }
-        [[NSFileManager defaultManager] removeItemAtPath:BurrowEngineTrialPath() error:NULL];
-        print(@"ElleKit's engine hooks for the tweaks in new processes again. Respring to load SpringBoard with it.");
-        return 0;
-    }
-    return 2;
-}
-
 static int crashes(BurrowServicePaths *paths, NSUInteger count) {
     NSArray *entries = crash_entries(paths);
     if (!entries.count) {
@@ -930,9 +878,12 @@ static int disable(BurrowServicePaths *paths, NSString *tweak, NSString *process
     print([NSString stringWithFormat:@"%@ is off %@. It stops loading when each process starts again; for "
                                      @"SpringBoard, run killall SpringBoard.",
                                      what, where]);
-    if (!BurrowLoaderActiveSince()) {
-        print(@"ElleKit's loader does not read these settings; they apply once Burrow's loader is in use "
-              @"(burrowctl loader burrow).");
+    if (BurrowTweaksOffRecord()) {
+        print(@"The guard has turned every tweak off; these settings apply once they are back on "
+              @"(sudo burrowctl resume).");
+    } else if (!BurrowLoaderActiveSince()) {
+        print(@"Burrow's loader is not the system's tweak loader, so these settings change nothing until the Burrow "
+              @"package is installed again.");
     }
     return 0;
 }
@@ -971,15 +922,22 @@ static int json_report(BurrowServicePaths *paths) {
     report[@"safeModeSince"] = json_date(since);
     NSDictionary *trial = [NSDictionary dictionaryWithContentsOfFile:BurrowTrialPath()];
     NSDate *until = trial[@"Until"];
-    report[@"trialUntil"] = since && [until isKindOfClass:[NSDate class]] && until.timeIntervalSinceNow > 0
+    report[@"trialUntil"] = since && !BurrowTweaksOffRecord() && [until isKindOfClass:[NSDate class]] &&
+                                    until.timeIntervalSinceNow > 0
                                 ? json_date(until)
                                 : [NSNull null];
-    NSDictionary *went_back = since ? nil : [NSDictionary dictionaryWithContentsOfFile:BurrowGuardPath()];
-    report[@"wentBack"] = went_back ? @{
-        @"date" : json_date(went_back[@"Date"]),
-        @"reason" : [went_back[@"Reason"] isKindOfClass:[NSString class]] ? went_back[@"Reason"] : @"",
+    // This Burrow is the only tweak loader and hooking engine: there is no
+    // switch to offer. The guard went back to ElleKit before Burrow replaced
+    // it; package managers that still read wentBack find nothing.
+    report[@"replacesElleKit"] = @YES;
+    report[@"wentBack"] = [NSNull null];
+    // When and why the guard turned every tweak off, while they are off.
+    NSDictionary *off = BurrowTweaksOffRecord();
+    report[@"tweaksOff"] = off ? @{
+        @"date" : json_date(off[@"Date"]),
+        @"reason" : [off[@"Reason"] isKindOfClass:[NSString class]] ? off[@"Reason"] : @"",
     }
-                                    : [NSNull null];
+                               : [NSNull null];
 
     // The settings, as the loader reads them.
     NSData *data = [NSData dataWithContentsOfFile:paths.settingsPath];
@@ -1124,21 +1082,21 @@ int main(int argc, char **argv) {
         if ([command isEqualToString:@"tweaks"] && argc == 2) {
             return tweaks_report(paths);
         }
-        if ([command isEqualToString:@"engine"] && argc == 3) {
-            int result = engine(@(argv[2]));
-            if (result != 2) {
-                return result;
-            }
+        if ([command isEqualToString:@"resume"] && argc == 2) {
+            return resume_command();
+        }
+        if ([command isEqualToString:@"trial"] && argc == 2) {
+            return trial_command();
         }
         if ([command isEqualToString:@"loader"] && argc == 3) {
-            int result = loader(@(argv[2]));
-            if (result != 2) {
-                return result;
-            }
+            return replaced(@"tweak loader");
+        }
+        if ([command isEqualToString:@"engine"] && argc == 3) {
+            return replaced(@"hooking engine");
         }
         fprintf(stderr, "usage: burrowctl status | crashes [count] | clear-crashes | events | enable TWEAK [PROCESS] | "
                         "disable TWEAK [PROCESS] | json | check | "
-                        "why NAME|FILE | loaded NAME | tweaks | loader burrow|ellekit | engine burrow|ellekit\n");
+                        "why NAME|FILE | loaded NAME | tweaks | resume | trial\n");
         return 2;
     }
 }

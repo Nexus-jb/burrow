@@ -17,7 +17,7 @@ does with your tweak: where it loads, and what happens when it crashes.
 | To know why a hook failed, or to hook several functions at once safely | Burrow's functions, looked up at run time, with Substrate as the fallback |
 
 Burrow's functions are in Burrow's hooking engine. A process has Burrow's
-engine when the user has switched to it with `burrowctl engine burrow` (see
+engine when Burrow is installed, in ElleKit's place (see
 [migrating-from-ellekit.md](migrating-from-ellekit.md)). Elsewhere, another
 engine is loaded and Burrow's functions are absent. So do not link them:
 look them up with `dlsym` when your tweak loads. Your tweak then loads under
