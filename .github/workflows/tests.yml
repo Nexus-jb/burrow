@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - run: make test-relocation test-jbroot
+      - run: make test-relocation test-jbroot test-package
       - run: make test-relocation test-jbroot BUILD=build/sanitized SANITIZE=1
 
   linux-arm64:

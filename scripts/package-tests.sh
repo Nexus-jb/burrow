@@ -131,7 +131,7 @@ if [ "${1:-}" = springboard ]; then
         exit 1
     fi
     if ! burrowctl status | grep -Eq '^Tweak loader: +Burrow$'; then
-        echo "Safe Mode works with Burrow's loader only: sudo burrowctl loader burrow, then restart SpringBoard."
+        echo "Burrow's loader is not the tweak loader. Reinstall the Burrow package, then restart SpringBoard."
         exit 1
     fi
     if ! burrowctl loaded SpringBoard | grep -q BurrowSpringBoardProbe; then
@@ -200,7 +200,7 @@ if [ "${1:-}" = scenarios ]; then
         exit 1
     fi
     if ! burrowctl status | grep -Eq '^Tweak loader: +Burrow$'; then
-        echo "Safe Mode works with Burrow's loader only: sudo burrowctl loader burrow, then restart SpringBoard."
+        echo "Burrow's loader is not the tweak loader. Reinstall the Burrow package, then restart SpringBoard."
         exit 1
     fi
     echo "Installing the scenario tweaks..."
@@ -293,16 +293,6 @@ real() {
     @REAL@ "$1"
 }
 libexec=@JB@/usr/libexec/burrow-tests
-if [ @SCHEME@ = roothide ]; then
-    # For the Safe Mode tests: RootHide's dpkg-divert sees the hidden root
-    # as / and the rest of the file system under /rootfs, and PATH names
-    # directories in the hidden root.
-    export BURROW_TEST_TOOLS_ROOTFS=/rootfs
-    if divert=$(command -v dpkg-divert); then
-        BURROW_TEST_DPKG_DIVERT=$(real "$divert")
-        export BURROW_TEST_DPKG_DIVERT
-    fi
-fi
 uname -m
 for arch in arm64 arm64e; do
     dir=$libexec/$arch

@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // What is installed and active on the jailbreak: which tweak loader
-// and hooking engine the system uses, and whether burrowd runs.
+// and hooking engine the system uses, whether burrowd runs, and the guard.
+//
+// The Burrow package replaces ElleKit: the files the jailbreak and the
+// tweaks use, usr/lib/TweakLoader.dylib and the hooking engine's
+// CydiaSubstrate, libsubstrate, libhooker and libblackjack, are its links to
+// Burrow's loader and engine. The guard has no other loader to go back to,
+// so when Burrow fails it turns every tweak off instead.
 
 #import <Foundation/Foundation.h>
 
@@ -28,12 +34,30 @@ NSString *BurrowEnginePath(void);            // Burrow as CydiaSubstrate
 NSString *BurrowDaemonPIDPath(void);
 NSString *BurrowDaemonStatisticsPath(void);  // what burrowd has read, written after each look
 NSString *BurrowTrialPath(void);             // when the guard's trial ends: Until (NSDate)
-NSString *BurrowGuardPath(void);             // when the guard went back to ElleKit: Date, Reason
-NSString *BurrowEngineTrialPath(void);       // the same two for the hooking engine
-NSString *BurrowEngineGuardPath(void);
+NSString *BurrowGuardPath(void);             // when the guard turned every tweak off: Date, Reason
+NSString *BurrowTweaksOffPath(void);         // the guard's marker, which Burrow's loader checks first
 
-// How long after taking over the guard watches SpringBoard most closely.
+// How long after an install or an upgrade the guard watches SpringBoard most
+// closely.
 extern const NSTimeInterval BurrowTrialLength;
+
+// Starts the guard's trial, after each install and upgrade of the package
+// and when tweaks are turned back on: from now on, crash reports count for
+// the guard, and until BurrowTrialLength from now SpringBoard crashing twice
+// turns every tweak off. It sets the time of the system's loader and engine
+// links to now, which is when Burrow's loader and engine count as active.
+BOOL BurrowStartTrial(NSError **error);
+
+// The guard's way out: makes the marker, so that Burrow's loader loads no
+// tweak into new processes, and records when and why. The trial ends.
+BOOL BurrowTurnTweaksOff(NSString *reason, NSError **error);
+
+// Takes the marker and the record away, and starts a new trial.
+BOOL BurrowTurnTweaksBackOn(NSError **error);
+
+// When and why the guard turned every tweak off (Date, Reason), while the
+// marker is there; nil otherwise.
+NSDictionary *_Nullable BurrowTweaksOffRecord(void);
 
 // "Burrow", "ElleKit", "none", or the path the file resolves to.
 NSString *BurrowOwnerOfFile(NSString *path);

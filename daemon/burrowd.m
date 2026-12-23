@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // burrowd: watches the crash report directories and hands every new report
-// to the crash log and, while Burrow's loader loads the tweaks, to Safe
-// Mode. launchd starts it from Library/LaunchDaemons in the jailbreak root.
+// to the crash log, to Safe Mode and to the guard. launchd starts it from
+// Library/LaunchDaemons in the jailbreak root.
+//
+// The guard: Burrow is the only tweak loader and hooking engine, so when a
+// process crashes inside Burrow with no tweak suspected, or SpringBoard
+// crashes twice in the trial after an install or an upgrade, it turns every
+// tweak off (BurrowTurnTweaksOff) until the user turns them back on.
 
 #import <Foundation/Foundation.h>
 
 #import "service.h"
 #import "state.h"
-#import "switch.h"
 
 #include <fcntl.h>
 #include <os/log.h>
@@ -40,44 +44,32 @@ int main(void) {
         dispatch_queue_t queue = dispatch_queue_create("com.nexusjb.burrowd", DISPATCH_QUEUE_SERIAL);
         void (^scan)(void) = ^{
             @autoreleasepool {
-                NSDate *since = BurrowLoaderActiveSince();
+                // While every tweak is off, the guard has nothing more to do:
+                // crashes then are not Burrow's.
+                BOOL off = BurrowTweaksOffRecord() != nil;
+                NSDate *since = off ? nil : BurrowLoaderActiveSince();
                 service.safeModeSince = since;
                 service.guardSince = since;
                 NSDictionary *trial = [NSDictionary dictionaryWithContentsOfFile:BurrowTrialPath()];
-                service.guardTrialUntil = [trial[@"Until"] isKindOfClass:[NSDate class]] ? trial[@"Until"] : nil;
-                NSDate *engineSince = BurrowEngineActiveSince();
+                NSDate *until = [trial[@"Until"] isKindOfClass:[NSDate class]] ? trial[@"Until"] : nil;
+                service.guardTrialUntil = until;
+                NSDate *engineSince = off ? nil : BurrowEngineActiveSince();
                 service.engineGuardSince = engineSince;
-                NSDictionary *engineTrial = [NSDictionary dictionaryWithContentsOfFile:BurrowEngineTrialPath()];
-                service.engineTrialUntil =
-                    [engineTrial[@"Until"] isKindOfClass:[NSDate class]] ? engineTrial[@"Until"] : nil;
+                service.engineTrialUntil = until;
                 NSUInteger logged = [service scan];
-                if (since && service.guardReason) {
-                    // The guard: back to the jailbreak's own loader.
-                    NSString *reason = service.guardReason;
+                NSString *reason = since ? service.guardReason : nil;
+                if (!reason && engineSince) {
+                    reason = service.engineGuardReason;
+                }
+                if (reason) {
                     NSError *error = nil;
-                    if ([[BurrowSwitch systemSwitch] useElleKitLoader:&error]) {
-                        os_log_error(OS_LOG_DEFAULT, "burrowd: back to ElleKit's loader: %{public}@", reason);
-                        [@{ @"Date" : [NSDate date], @"Reason" : reason } writeToFile:BurrowGuardPath() atomically:YES];
-                        [[NSFileManager defaultManager] removeItemAtPath:BurrowTrialPath() error:NULL];
+                    if (BurrowTurnTweaksOff(reason, &error)) {
+                        os_log_error(OS_LOG_DEFAULT, "burrowd: turned every tweak off: %{public}@", reason);
                     } else {
-                        os_log_error(OS_LOG_DEFAULT, "burrowd: cannot go back to ElleKit's loader: %{public}@",
-                                     error.localizedDescription);
+                        os_log_error(OS_LOG_DEFAULT, "burrowd: cannot turn the tweaks off (%{public}@): %{public}@",
+                                     reason, error.localizedDescription);
                     }
                     [service resetGuard];
-                }
-                if (engineSince && service.engineGuardReason) {
-                    // The engine's guard: back to the jailbreak's own engine.
-                    NSString *reason = service.engineGuardReason;
-                    NSError *error = nil;
-                    if ([[BurrowSwitch systemSwitch] useElleKitEngine:&error]) {
-                        os_log_error(OS_LOG_DEFAULT, "burrowd: back to ElleKit's engine: %{public}@", reason);
-                        [@{ @"Date" : [NSDate date], @"Reason" : reason } writeToFile:BurrowEngineGuardPath()
-                                                                           atomically:YES];
-                        [[NSFileManager defaultManager] removeItemAtPath:BurrowEngineTrialPath() error:NULL];
-                    } else {
-                        os_log_error(OS_LOG_DEFAULT, "burrowd: cannot go back to ElleKit's engine: %{public}@",
-                                     error.localizedDescription);
-                    }
                     [service resetEngineGuard];
                 }
                 if (logged) {

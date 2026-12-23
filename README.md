@@ -9,7 +9,9 @@ A modern, open-source tweak injection platform for jailbroken iOS.
 Burrow loads tweaks into apps and system processes on jailbroken iPhones and
 iPads. It is designed as a drop-in replacement for the injection libraries
 tweaks already use: tweaks built against the Cydia Substrate or libhooker APIs
-should run on Burrow without being rebuilt.
+should run on Burrow without being rebuilt. Its package takes ElleKit's
+place: installing Burrow removes ElleKit and keeps your tweaks, and
+installing ElleKit again removes Burrow.
 
 ## What Burrow is built to do
 
@@ -34,6 +36,9 @@ works on real devices.
   package turned off at once, before the jailbreak turns off every tweak.
   [docs/accuracy.md](docs/accuracy.md) measures how often the suspect is the
   tweak at fault.
+- **A guard.** If Burrow itself crashes, or SpringBoard crashes twice in the
+  15 minutes after Burrow is installed or updated, Burrow turns every tweak
+  off until you turn them back on, so the device keeps working.
 - **Crash attribution.** Burrow records which tweak was involved in a crash, so
   that [Codling](https://github.com/Nexus-jb/codling) can send the report to the
   tweak's developer, only with your consent.
@@ -49,9 +54,16 @@ works on real devices.
 
 iOS 15 and later. Rootful jailbreaks are not planned for 1.0.
 [docs/loader.md](docs/loader.md#roothide) explains what differs on RootHide.
+Burrow relies on the jailbreak to load `usr/lib/TweakLoader.dylib` from its
+root into every new process, as Dopamine and RootHide Dopamine do; the
+package does not install on a jailbreak without Dopamine's marker,
+`.installed_dopamine`.
 
 The release candidates run on these devices, and `burrow-tests` passes on
-each. On the iPhone XS Max and the iPhone 14 Pro Max they are also tested
+each. They installed beside ElleKit, with Burrow's loader and hooking engine
+in its place; the package that replaces ElleKit is checked on the devices as
+the table in [docs/migrating-from-ellekit.md](docs/migrating-from-ellekit.md)
+records. On the iPhone XS Max and the iPhone 14 Pro Max they are also tested
 through a userspace reboot with Burrow's loader and hooking engine, and with
 a tweak that crashes SpringBoard on purpose (`sudo burrow-tests
 springboard`):
@@ -107,11 +119,12 @@ jailbreaks (`iphoneos-arm64`) and for RootHide (`iphoneos-arm64e`). The
 release candidates are on the
 [Releases](https://github.com/Nexus-jb/burrow/releases) page.
 
-- `com.nexusjb.burrow`, Burrow itself. It installs beside the jailbreak's own
-  tweak loader, which keeps loading tweaks until `burrowctl loader burrow`
-  switches to Burrow's loader and hooking engine; `burrowctl loader ellekit`
-  switches back. Its daemon keeps the crash log and runs Safe Mode. Run
-  `burrowctl status` to see what it does.
+- `com.nexusjb.burrow`, Burrow itself. It replaces ElleKit: it provides
+  `mobilesubstrate` and `org.coolstar.libhooker`, conflicts with ElleKit, and
+  its links make Burrow's loader and hooking engine the system's. Its daemon
+  keeps the crash log and runs Safe Mode and the guard. Run
+  `burrowctl status` to see what it does, and `sudo burrowctl resume` to turn
+  the tweaks back on after the guard turned them off.
 - `com.nexusjb.burrow-tests`, the tests. Run `burrow-tests` to run them all,
   `sudo burrow-tests probe` to check the daemon, or
   `sudo burrow-tests springboard` to watch Safe Mode turn off a tweak that
@@ -125,7 +138,7 @@ make ios-tests-package burrow-package PACKAGE_VERSION=0.0.0~dev.1
 ```
 
 If you use ElleKit, [docs/migrating-from-ellekit.md](docs/migrating-from-ellekit.md)
-explains how to switch to Burrow and back. If you make tweaks,
+explains what changes when Burrow takes its place, and how to go back. If you make tweaks,
 [docs/api.md](docs/api.md) explains Burrow's functions and what Burrow does
 with your tweak.
 

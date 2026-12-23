@@ -7,8 +7,9 @@ the user has turned the tweak off there. The source is `src/loader.c`.
 On a rootless jailbreak the tweak directory is `/var/jb/usr/lib/TweakInject`
 and the loader settings are `/var/jb/etc/burrow/loader.plist`. On RootHide
 they are the same paths in its hidden root (see [RootHide](#roothide)).
-`burrowctl loader burrow` makes it the jailbreak's tweak loader, as
-[Switching from ElleKit's loader](#switching-from-ellekits-loader) explains.
+The package's link at `usr/lib/TweakLoader.dylib` makes it the jailbreak's
+tweak loader, as [The system's loader and engine](#the-systems-loader-and-engine)
+explains.
 
 ## Filters
 
@@ -146,78 +147,82 @@ one, built with `BURROW_ROOTHIDE`:
   first as the system opened it and then with its links followed
   (`src/jbroot.c`). Outside such a directory the loader loads nothing, and
   burrowd and burrowctl stop with a message.
-- RootHide's own tools, dpkg-divert, launchctl and the shell among them,
-  see the hidden root as `/`. The package's scripts, its launch daemon and
-  the paths burrowctl gives dpkg-divert therefore start at the hidden root,
-  and dpkg's file lists name files from it, which Safe Mode reads with the
-  hidden root put in front.
-- The links that switch the loader and the engine are relative, such as
+- RootHide's own tools, dpkg, launchctl and the shell among them, see the
+  hidden root as `/`. The package's scripts and its launch daemon therefore
+  start at the hidden root, and dpkg's file lists name files from it, which
+  Safe Mode reads with the hidden root put in front.
+- The package's links to the loader and the engine are relative, such as
   `usr/lib/TweakLoader.dylib` to `burrow/BurrowLoader.dylib`, so that they
   do not name the hidden root.
 - The hidden root is under `/var/containers/Bundle/Application`, where
-  iOS lets no program make a link without the entitlement
+  iOS lets no program change a link or a file there without the entitlement
   `com.apple.private.security.storage.AppBundles`, root's included, so
-  `burrowd` and `burrowctl` carry it, as RootHide's own tools do.
+  `burrowd` and `burrowctl` carry it, as RootHide's own tools do: they mark
+  the guard's marker and the trial there.
 
-The tests run the RootHide loader in a stand-in hidden root, and the switch
-and the package index on a copy of one. The `burrow-tests` package for
-RootHide hands the test programs real paths through RootHide's `jbroot`
-command, and hands dpkg-divert the copy's paths under `/rootfs`, where
-RootHide's tools see the rest of the file system. On both test devices,
+The tests run the RootHide loader in a stand-in hidden root, and the package
+index on a copy of one. The `burrow-tests` package for RootHide hands the
+test programs real paths through RootHide's `jbroot` command. On both test
+devices,
 iOS 16.3.1 with rootless Dopamine and iOS 18.1.1 with RootHide, the system
 mapped no code from `/tmp`, where the stand-in root is; there the loader
 tests report those checks as skipped. The macOS tests
 in CI run them, and the device check is Burrow's loader in the real hidden
 root.
 
-## Switching from ElleKit's loader
+## The system's loader and engine
 
-On a jailbreak that uses ElleKit, the Burrow package installs the loader
-beside ElleKit's and changes nothing. As root, `burrowctl loader burrow`
-switches:
+The Burrow package replaces ElleKit. It owns the files the jailbreak and
+the tweaks use, as ElleKit's package did, and conflicts with ElleKit, so
+that one of them is installed at a time:
 
-- `dpkg-divert --package com.nexusjb.burrow --rename` moves ElleKit's
-  `/var/jb/usr/lib/TweakLoader.dylib` aside to
-  `/var/jb/usr/lib/TweakLoader.ellekit.dylib`, so that an ElleKit update
-  does not put its loader back, and the path becomes a link to
-  `/var/jb/usr/lib/burrow/BurrowLoader.dylib` (on RootHide, the same files
-  in its hidden root and a relative link). The jailbreak loads it into
-  every new process. ElleKit stays the hooking engine.
-- It needs burrowd running, and starts a 15 minute trial.
+- `/var/jb/usr/lib/TweakLoader.dylib`, which the jailbreak loads into every
+  new process, is a link to `/var/jb/usr/lib/burrow/BurrowLoader.dylib`;
+- `/var/jb/Library/Frameworks/CydiaSubstrate.framework/CydiaSubstrate` and
+  `libsubstrate.dylib`, `libhooker.dylib` and `libblackjack.dylib` in
+  `/var/jb/usr/lib` are links to
+  `/var/jb/usr/lib/burrow/CydiaSubstrate.framework/CydiaSubstrate`, the
+  engine. `libsubstitute` is not provided;
+- `/var/jb/Library/MobileSubstrate/DynamicLibraries` is a link to the tweak
+  directory, `/var/jb/usr/lib/TweakInject`.
 
-burrowd guards the switch and goes back to ElleKit's loader by itself
-(`burrowctl loader ellekit` does the same by hand):
+On RootHide they are the same files in its hidden root, and the links are
+relative. The package's preinst refuses a jailbreak without Dopamine's
+marker, `.installed_dopamine`, since Burrow relies on the jailbreak to load
+`TweakLoader.dylib`, and takes away the links and diversions of an older
+Burrow that installed beside ElleKit.
+
+### The guard
+
+There is no other loader to go back to, so burrowd guards Burrow by turning
+every tweak off: it makes the marker `/var/jb/etc/burrow/tweaks-off`, which
+the loader looks for before it does anything else, and records when and
+why. It does so:
 
 - at any time, when a process crashes with Burrow's loader on the crashed
   thread and no suspect. A crash with a suspect, such as a tweak crashing
   in its constructor while the loader opens it, is that tweak's, and Safe
   Mode handles it instead;
-- during the trial, when SpringBoard crashes twice.
-
-`burrowctl status` shows the loader, the trial and the guard's reason when
-it went back. Removing the package goes back to ElleKit's loader first.
-
-The hooking engine switches the same way, after the loader: `burrowctl
-engine burrow` diverts each of ElleKit's links to its engine that is there,
-`/var/jb/Library/Frameworks/CydiaSubstrate.framework/CydiaSubstrate` and
-`libsubstrate.dylib`, `libhooker.dylib` and `libblackjack.dylib` in
-`/var/jb/usr/lib`, to a name with `.ellekit` in it, and links each to
-`/var/jb/usr/lib/burrow/CydiaSubstrate.framework/CydiaSubstrate`: all of
-them or none. `libsubstitute` stays ElleKit's, since Burrow does not
-provide its interface. Tweaks that are already running keep the engine
-they loaded. The engine's guard, with its own 15 minute trial, goes back to
-ElleKit's engine:
-
 - at any time, when a process crashes with Burrow's engine on the crashed
   thread and no suspect;
-- during the trial, when a process crashes outside any image, as in the
-  trampoline of a hook, or when SpringBoard crashes twice.
+- during the 15 minute trial after each install and update of the package,
+  when SpringBoard crashes twice, or a process crashes outside any image,
+  as in the trampoline of a hook.
 
-Before switching, `burrowctl check` reads the symbols each tweak, and each
-library it loads, imports from the engine's libraries, and looks each one
-up in Burrow's engine.
+`burrowctl status` shows the guard's reason, and `burrowctl resume` as root
+takes the marker away and starts a new trial. Removing the package takes
+the marker away too.
 
-Device results of the engine switch:
+`burrowctl check` reads the symbols each tweak, and each library it loads,
+imports from the engine's libraries, and looks each one up in Burrow's
+engine.
+
+The results below are from before Burrow replaced ElleKit, when it
+installed beside ElleKit and diverted ElleKit's loader and engine files to
+put links to its own in their places, which is how the package's links
+work now.
+
+Device results with Burrow's engine in ElleKit's place:
 
 | Device | Chip | iOS | Jailbreak | Build | Result |
 | ------ | ---- | --- | --------- | ----- | ------ |
@@ -233,7 +238,7 @@ Device results of the engine switch:
 | iPhone 14 Pro Max | A16 | 16.3.1 | Dopamine, rootless, Burrow's loader and engine | 0.0.0~dev.133 | `burrow-tests`: all passed; the six shared cache symbols found at ElleKit's addresses for arm64 and arm64e |
 | iPhone 14 Pro Max | A16 | 16.3.1 | Dopamine, rootless, Burrow's loader and engine | 0.0.0~dev.228 | The first build with Xcode 27.1 (#56), installed over dev.218, then a respring: `burrowctl loaded SpringBoard` showed Burrow's loader and engine with 25 tweaks |
 
-Device results of the switch:
+Device results with Burrow's loader in ElleKit's place:
 
 | Device | Chip | iOS | Jailbreak | Build | Result |
 | ------ | ---- | --- | --------- | ----- | ------ |

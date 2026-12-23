@@ -762,28 +762,45 @@ static bool join_path(char out[PATH_MAX], const char *root, const char *path) {
 }
 #endif
 
+// Whether burrowd's guard has turned every tweak off: it makes the marker
+// file after a crash inside Burrow, or when SpringBoard keeps crashing soon
+// after Burrow is installed, and burrowctl resume removes it. The loader
+// looks for it before it reads anything else, so that while it is there not
+// even the loader's own code that crashed runs again.
+static bool turned_off_by_guard(const char *marker) {
+    return marker && access(marker, F_OK) == 0;
+}
+
 __attribute__((constructor)) static void burrow_loader_start(void) {
     if (safe_mode_requested()) {
         return;
     }
 #ifdef BURROW_LOADER_TESTING
-    // Test builds only: the loader tests choose both paths.
+    // Test builds only: the loader tests choose the paths.
     const char *directory = getenv("BURROW_TEST_TWEAK_DIRECTORY");
     const char *settings = getenv("BURROW_TEST_LOADER_SETTINGS");
     const char *old_abi_shim = getenv("BURROW_TEST_OLD_ABI_SHIM");
-    if (!directory || !settings) {
+    if (turned_off_by_guard(getenv("BURROW_TEST_TWEAKS_OFF")) || !directory || !settings) {
         return;
     }
 #else
     // /var/jb, or the hidden root on RootHide. Without it there is nothing
     // to load.
     char root[PATH_MAX];
-    char directory[PATH_MAX], settings[PATH_MAX], old_abi_shim[PATH_MAX];
+    char marker[PATH_MAX], directory[PATH_MAX], settings[PATH_MAX], old_abi_shim[PATH_MAX];
     if (!burrow_jailbreak_root(root, sizeof root)) {
         os_log_error(OS_LOG_DEFAULT, "Burrow: cannot find the jailbreak root; no tweaks loaded");
         return;
     }
-    // Where ElleKit's loader looks for the shim.
+    if (!join_path(marker, root, "/etc/burrow/tweaks-off")) {
+        os_log_error(OS_LOG_DEFAULT, "Burrow: the jailbreak root's path is too long; no tweaks loaded");
+        return;
+    }
+    if (turned_off_by_guard(marker)) {
+        return;
+    }
+    // The shim's path is where the old ABI shim's package puts it, as for
+    // ElleKit's loader.
     if (!join_path(directory, root, "/usr/lib/TweakInject") || !join_path(settings, root, "/etc/burrow/loader.plist") ||
         !join_path(old_abi_shim, root, "/usr/lib/ellekit/OldABI.dylib")) {
         os_log_error(OS_LOG_DEFAULT, "Burrow: the jailbreak root's path is too long; no tweaks loaded");

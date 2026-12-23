@@ -38,21 +38,21 @@ NS_ASSUME_NONNULL_BEGIN
 // settings would change nothing.
 @property (nonatomic, copy, nullable) NSDate *safeModeSince;
 
-// The guard, for the time after Burrow's loader takes over: from
-// guardSince on, a crash inside Burrow's loader, in any process, or
-// SpringBoard crashing twice before guardTrialUntil, sets guardReason. The
-// owner of the service then returns to the jailbreak's own loader.
+// The guard, for the time after Burrow starts loading the tweaks, at each
+// install and upgrade of the package: from guardSince on, a crash inside
+// Burrow's loader, in any process, or SpringBoard crashing twice before
+// guardTrialUntil, sets guardReason. The owner of the service then turns
+// every tweak off, since there is no other loader to go back to.
 @property (nonatomic, copy, nullable) NSDate *guardSince;
 @property (nonatomic, copy, nullable) NSDate *guardTrialUntil;
 @property (nonatomic, readonly, copy, nullable) NSString *guardReason;
 - (void)resetGuard;
 
-// The same for the hooking engine, after Burrow's engine takes over: from
-// engineGuardSince on, a crash inside Burrow's engine with no suspect,
-// in any process, sets engineGuardReason; and before
-// engineTrialUntil, so does a crash in code outside any image, as in a
-// hook's trampoline, or SpringBoard crashing twice. The owner of the service
-// then returns to the jailbreak's own engine.
+// The same for the hooking engine: from engineGuardSince on, a crash inside
+// Burrow's engine with no suspect, in any process, sets engineGuardReason;
+// and before engineTrialUntil, so does a crash in code outside any image,
+// as in a hook's trampoline, or SpringBoard crashing twice. The owner of the
+// service then turns every tweak off too.
 @property (nonatomic, copy, nullable) NSDate *engineGuardSince;
 @property (nonatomic, copy, nullable) NSDate *engineTrialUntil;
 @property (nonatomic, readonly, copy, nullable) NSString *engineGuardReason;
