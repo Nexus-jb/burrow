@@ -7,7 +7,9 @@
 #include <mach-o/loader.h>
 #include <mach-o/nlist.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <stddef.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/sysctl.h>
 #include <unistd.h>
@@ -180,6 +182,33 @@ NSDate *BurrowProcessStartDate(pid_t pid) {
     }
     struct timeval start = info.kp_proc.p_starttime;
     return [NSDate dateWithTimeIntervalSince1970:(double)start.tv_sec + (double)start.tv_usec / 1e6];
+}
+
+NSArray<NSNumber *> *BurrowAskToQuit(NSString *path, NSDate *startedBefore) {
+    NSMutableArray<NSNumber *> *asked = [NSMutableArray array];
+    char wanted[PATH_MAX];
+    if (!realpath(path.fileSystemRepresentation, wanted)) {
+        return asked;
+    }
+    for (NSNumber *number in BurrowProcessesNamed(path.lastPathComponent)) {
+        pid_t pid = number.intValue;
+        if (pid == getpid()) {
+            continue;
+        }
+        // The name alone could be another program's.
+        char running[4 * MAXPATHLEN] = { 0 };
+        if (proc_pidpath(pid, running, sizeof running) <= 0 || strcmp(running, wanted) != 0) {
+            continue;
+        }
+        NSDate *start = BurrowProcessStartDate(pid);
+        if (!start || [start compare:startedBefore] != NSOrderedAscending) {
+            continue;
+        }
+        if (kill(pid, SIGTERM) == 0) {
+            [asked addObject:number];
+        }
+    }
+    return asked;
 }
 
 // cpusubtype values of an arm64e slice: the subtype in the low byte, and

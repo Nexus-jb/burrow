@@ -38,7 +38,8 @@ works on real devices.
   tweak at fault.
 - **A guard.** If Burrow itself crashes, or SpringBoard crashes twice in the
   15 minutes after Burrow is installed or updated, Burrow turns every tweak
-  off until you turn them back on, so the device keeps working.
+  off until you turn them back on and restarts SpringBoard without them, so
+  the device keeps working.
 - **Crash attribution.** Burrow records which tweak was involved in a crash, so
   that [Codling](https://github.com/Nexus-jb/codling) can send the report to the
   tweak's developer, only with your consent.

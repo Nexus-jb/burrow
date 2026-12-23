@@ -209,6 +209,12 @@ why. It does so:
   when SpringBoard crashes twice, or a process crashes outside any image,
   as in the trampoline of a hook.
 
+Then it restarts SpringBoard. SpringBoard comes back from a crash in about
+a second, before the system has written the crash report that burrowd
+reads, so the SpringBoard running when the guard acts loaded its tweaks;
+restarted, it comes back without them. Other processes that already run
+keep their tweaks until they start again.
+
 `burrowctl status` shows the guard's reason, and `burrowctl resume` as root
 takes the marker away and starts a new trial. Removing the package takes
 the marker away too.

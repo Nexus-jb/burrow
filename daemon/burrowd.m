@@ -7,10 +7,12 @@
 // The guard: Burrow is the only tweak loader and hooking engine, so when a
 // process crashes inside Burrow with no tweak suspected, or SpringBoard
 // crashes twice in the trial after an install or an upgrade, it turns every
-// tweak off (BurrowTurnTweaksOff) until the user turns them back on.
+// tweak off (BurrowTurnTweaksOff) until the user turns them back on, and
+// restarts SpringBoard so it runs without them.
 
 #import <Foundation/Foundation.h>
 
+#import "inspect.h"
 #import "service.h"
 #import "state.h"
 
@@ -23,6 +25,8 @@
 static const int64_t SettleSeconds = 3;
 // A full look every few minutes, for directories created after start.
 static const int64_t RescanSeconds = 300;
+// launchd starts SpringBoard again whenever it quits.
+static NSString *const SpringBoardPath = @"/System/Library/CoreServices/SpringBoard.app/SpringBoard";
 
 int main(void) {
     @autoreleasepool {
@@ -65,6 +69,13 @@ int main(void) {
                     NSError *error = nil;
                     if (BurrowTurnTweaksOff(reason, &error)) {
                         os_log_error(OS_LOG_DEFAULT, "burrowd: turned every tweak off: %{public}@", reason);
+                        // SpringBoard comes back from a crash in about a
+                        // second, before its report is written, so the one
+                        // running now loaded its tweaks. Restarted, it comes
+                        // back without them.
+                        if (BurrowAskToQuit(SpringBoardPath, [NSDate date]).count) {
+                            os_log(OS_LOG_DEFAULT, "burrowd: restarted SpringBoard without tweaks");
+                        }
                     } else {
                         os_log_error(OS_LOG_DEFAULT, "burrowd: cannot turn the tweaks off (%{public}@): %{public}@",
                                      reason, error.localizedDescription);

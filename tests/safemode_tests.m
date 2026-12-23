@@ -32,6 +32,7 @@
 #include <mach-o/nlist.h>
 #include <limits.h>
 #include <math.h>
+#include <signal.h>
 #include <spawn.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1533,6 +1534,39 @@ static void test_inspect(NSString *scratch) {
     CHECK(found != NSNotFound);
 }
 
+// What the guard does to SpringBoard after it turns every tweak off: this
+// program, started again to wait, stands in for SpringBoard.
+static void test_ask_to_quit(NSString *scratch) {
+    NSString *me = NSBundle.mainBundle.executablePath;
+    NSDate *before = [NSDate date];
+    usleep(2000);
+    char *argv[] = { (char *)me.fileSystemRepresentation, (char *)"--wait-for-signal", NULL };
+    pid_t waiter = 0;
+    CHECK(posix_spawn(&waiter, argv[0], NULL, NULL, argv, environ) == 0);
+    if (waiter <= 0) {
+        return;
+    }
+    // Started after the date: left running.
+    CHECK(BurrowAskToQuit(me, before).count == 0);
+    // Another file with the same name, and a path with no file: nothing.
+    NSString *other = [scratch stringByAppendingPathComponent:me.lastPathComponent];
+    [[NSData data] writeToFile:other atomically:YES];
+    CHECK(BurrowAskToQuit(other, [NSDate dateWithTimeIntervalSinceNow:1]).count == 0);
+    CHECK(BurrowAskToQuit([scratch stringByAppendingPathComponent:@"none"], [NSDate dateWithTimeIntervalSinceNow:1])
+              .count == 0);
+    // Started before the date: asked to quit with SIGTERM, and this process,
+    // the same program, is not.
+    NSArray<NSNumber *> *asked = BurrowAskToQuit(me, [NSDate dateWithTimeIntervalSinceNow:1]);
+    CHECK([asked isEqualToArray:@[ @(waiter) ]]);
+    if (![asked containsObject:@(waiter)]) {
+        kill(waiter, SIGKILL);
+    }
+    int status = 0;
+    while (waitpid(waiter, &status, 0) < 0 && errno == EINTR) {
+    }
+    CHECK(WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM);
+}
+
 // A thin arm64e library with two classes, laid out as a linker does: the
 // class list in __DATA_CONST, the classes in __DATA, and chained fixups in
 // the given pointer format for both. Each class's isa is an authenticated
@@ -2005,6 +2039,11 @@ static void test_tweak_injection(NSString *scratch) {
 
 int main(int argc, char **argv) {
     @autoreleasepool {
+        // Started again by test_ask_to_quit, to be asked to quit.
+        if (argc == 2 && strcmp(argv[1], "--wait-for-signal") == 0) {
+            sleep(60);
+            return 3;
+        }
         if (argc != 2) {
             fprintf(stderr, "usage: %s <dir>\n", argv[0]);
             return 2;
@@ -2033,6 +2072,7 @@ int main(int argc, char **argv) {
                           [dir stringByAppendingPathComponent:@"safemode-dpkg"], scratch);
         test_tweak_filters([dir stringByAppendingPathComponent:@"safemode-fixtures"], scratch);
         test_inspect(scratch);
+        test_ask_to_quit(scratch);
         test_class_signing(scratch);
         test_tweak_injection(scratch);
         test_real_crashes(dir, scratch);

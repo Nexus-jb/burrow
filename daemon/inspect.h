@@ -19,6 +19,11 @@ NSArray<NSString *> *_Nullable BurrowMappedFiles(pid_t pid);
 // When the process started, or nil if it cannot be read.
 NSDate *_Nullable BurrowProcessStartDate(pid_t pid);
 
+// Asks each running process whose executable is the file at path and that
+// started before the date to quit, with SIGTERM as killall does. This
+// process is never asked. Returns the IDs of the processes asked.
+NSArray<NSNumber *> *BurrowAskToQuit(NSString *path, NSDate *startedBefore);
+
 // Whether a file is Mach-O code, thin or fat, by its first bytes.
 BOOL BurrowIsMachO(NSString *path);
 

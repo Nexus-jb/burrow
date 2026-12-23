@@ -73,7 +73,8 @@ tweaks:
 
 The loader looks for the guard's marker, `/var/jb/etc/burrow/tweaks-off`,
 before anything else, so while it is there none of Burrow's code that
-crashed runs again. `burrowctl status` and Codling's Burrow screen say when
+crashed runs again. The guard then restarts SpringBoard, which comes back
+without tweaks. `burrowctl status` and Codling's Burrow screen say when
 and why. To turn the tweaks back on, as root:
 
 ```sh
