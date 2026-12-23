@@ -926,8 +926,10 @@ static int json_report(BurrowServicePaths *paths) {
                                     until.timeIntervalSinceNow > 0
                                 ? json_date(until)
                                 : [NSNull null];
-    // The guard went back to ElleKit before Burrow replaced it; package
-    // managers that still read this key find nothing.
+    // This Burrow is the only tweak loader and hooking engine: there is no
+    // switch to offer. The guard went back to ElleKit before Burrow replaced
+    // it; package managers that still read wentBack find nothing.
+    report[@"replacesElleKit"] = @YES;
     report[@"wentBack"] = [NSNull null];
     // When and why the guard turned every tweak off, while they are off.
     NSDictionary *off = BurrowTweaksOffRecord();

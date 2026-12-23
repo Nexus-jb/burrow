@@ -262,8 +262,9 @@ turned Foo off everywhere with burrowctl disable
 
 Codling shows the tweaks, the settings and these events with `burrowctl
 json`, which prints one JSON object: the loader and engine in use, the
-guard's trial, `tweaksOff` with when and why the guard turned every tweak
-off (or null), whether the settings are valid, `DisabledTweaks` and
+guard's trial, `replacesElleKit` (true: there is no loader to switch to),
+`tweaksOff` with when and why the guard turned every tweak off (or null),
+whether the settings are valid, `DisabledTweaks` and
 `DisabledInProcesses`, every tweak with its filter and package, and the
 events, each with the package Safe Mode turned off when it knows it, and
 the suspect the repeated crash pointed to, which is the same for every
