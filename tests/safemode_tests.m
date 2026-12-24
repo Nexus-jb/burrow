@@ -1171,6 +1171,152 @@ static void test_service(NSString *fixtures, NSString *dpkg, NSString *scratch) 
           logged + 1);
 }
 
+// The fixture's report with some text replaced.
+static BurrowCrashReport *variant(NSString *fixtures, NSString *name, NSDictionary<NSString *, NSString *> *changes) {
+    NSMutableString *text = [[NSString stringWithContentsOfFile:[fixtures stringByAppendingPathComponent:name]
+                                                       encoding:NSUTF8StringEncoding
+                                                          error:NULL] mutableCopy];
+    for (NSString *original in changes) {
+        CHECK([text rangeOfString:original].location != NSNotFound);
+        [text replaceOccurrencesOfString:original withString:changes[original] options:0 range:NSMakeRange(0, text.length)];
+    }
+    return [BurrowCrashReport reportWithData:[text dataUsingEncoding:NSUTF8StringEncoding] error:NULL];
+}
+
+// SpringBoard sent SIGSEGV on purpose, by another process, as killall does,
+// or by itself with kill(), as a Safe Mode button in Control Center does: a
+// request for ElleKit's safe mode, which the service hands to burrowd and
+// neither logs nor counts as a crash.
+static void test_springboard_safe_mode_request(NSString *fixtures, NSString *dpkg, NSString *scratch) {
+    BurrowCrashReport *request = fixture(fixtures, @"springboard-safe-mode.ips");
+    CHECK([request.terminatingProcess isEqualToString:@"killall"]);
+    CHECK([request.terminatingPID isEqualToNumber:@1234]);
+    CHECK([request.pid isEqualToNumber:@4321]);
+    CHECK(request.isSpringBoardSafeModeRequest);
+    // A fault, another signal or another process are crashes.
+    CHECK(!fixture(fixtures, @"guard-springboard-1.ips").isSpringBoardSafeModeRequest);
+    CHECK(!variant(fixtures, @"springboard-safe-mode.ips", @{ @"\"signal\": \"SIGSEGV\"" : @"\"signal\": \"SIGABRT\"" })
+               .isSpringBoardSafeModeRequest);
+    CHECK(!variant(fixtures, @"springboard-safe-mode.ips", @{
+               @"\"type\": \"EXC_CRASH\"" : @"\"type\": \"EXC_BAD_ACCESS\"",
+           }).isSpringBoardSafeModeRequest);
+    CHECK(!variant(fixtures, @"springboard-safe-mode.ips", @{
+               @"\"procName\": \"SpringBoard\"" : @"\"procName\": \"Example\"",
+               @"com.apple.springboard" : @"com.example.app",
+               @"\"name\":\"SpringBoard\"" : @"\"name\":\"Example\"",
+               @"\"app_name\":\"SpringBoard\"" : @"\"app_name\":\"Example\"",
+           }).isSpringBoardSafeModeRequest);
+    // Without the sender's number, its name, when it is not SpringBoard's.
+    CHECK(variant(fixtures, @"springboard-safe-mode.ips", @{ @",\n    \"byPid\": 1234" : @"" })
+              .isSpringBoardSafeModeRequest);
+    // A report that names no sender is a crash.
+    CHECK(!variant(fixtures, @"springboard-safe-mode.ips", @{
+               @",\n    \"byProc\": \"killall\",\n    \"byPid\": 1234" : @"",
+           }).isSpringBoardSafeModeRequest);
+    // SpringBoard sending it itself, but not with kill() on top of the
+    // crashed thread, as a crash reporter raising a fault's signal again
+    // does, is a crash.
+    CHECK(!variant(fixtures, @"springboard-safe-mode.ips", @{ @"\"byPid\": 1234" : @"\"byPid\": 4321" })
+               .isSpringBoardSafeModeRequest);
+    CHECK(!variant(fixtures, @"springboard-safe-mode.ips", @{
+               @",\n    \"byPid\": 1234" : @"",
+               @"\"byProc\": \"killall\"" : @"\"byProc\": \"SpringBoard\"",
+           }).isSpringBoardSafeModeRequest);
+
+    // A Safe Mode button in Control Center: SpringBoard called kill() on
+    // itself from a block on its main queue, as PowerSelector's report on
+    // iOS 26.0 shows.
+    BurrowCrashReport *itself = fixture(fixtures, @"springboard-safe-mode-itself.ips");
+    CHECK([itself.terminatingProcess isEqualToString:@"SpringBoard"]);
+    CHECK([itself.terminatingPID isEqualToNumber:itself.pid]);
+    CHECK([itself.crashedThreadFrames.firstObject.symbol isEqualToString:@"__kill"]);
+    CHECK(itself.isSpringBoardSafeModeRequest);
+    CHECK(variant(fixtures, @"springboard-safe-mode-itself.ips", @{ @",\n    \"byPid\": 4321" : @"" })
+              .isSpringBoardSafeModeRequest);
+    // raise(), a kill() in a signal handler, a __kill of another library, a
+    // fault, or no sender: crashes.
+    CHECK(!variant(fixtures, @"springboard-safe-mode-itself.ips", @{ @"\"symbol\": \"__kill\"" : @"\"symbol\": \"__pthread_kill\"" })
+               .isSpringBoardSafeModeRequest);
+    CHECK(!variant(fixtures, @"springboard-safe-mode-itself.ips", @{
+               @"\"imageOffset\": 256,\n          \"imageIndex\": 1" :
+                   @"\"imageOffset\": 256,\n          \"symbol\": \"_sigtramp\",\n          \"imageIndex\": 1",
+           }).isSpringBoardSafeModeRequest);
+    CHECK(!variant(fixtures, @"springboard-safe-mode-itself.ips", @{ @"\"imageIndex\": 2" : @"\"imageIndex\": 0" })
+               .isSpringBoardSafeModeRequest);
+    CHECK(!variant(fixtures, @"springboard-safe-mode-itself.ips", @{
+               @"\"type\": \"EXC_CRASH\"" : @"\"type\": \"EXC_BAD_ACCESS\"",
+           }).isSpringBoardSafeModeRequest);
+    CHECK(!variant(fixtures, @"springboard-safe-mode-itself.ips", @{
+               @",\n    \"byProc\": \"SpringBoard\",\n    \"byPid\": 4321" : @"",
+           }).isSpringBoardSafeModeRequest);
+
+    NSFileManager *files = [NSFileManager defaultManager];
+    NSString *reports = [scratch stringByAppendingPathComponent:@"request-reports"];
+    [files createDirectoryAtPath:reports withIntermediateDirectories:YES attributes:nil error:NULL];
+    BurrowServicePaths *paths = [[BurrowServicePaths alloc] init];
+    paths.reportDirectories = @[ reports ];
+    paths.tweakDirectories = @[ @"/var/jb/usr/lib/TweakInject" ];
+    paths.jailbreakRoots = @[ @"/var/jb", RealRoot ];
+    paths.dpkgDirectory = dpkg;
+    paths.settingsPath = [scratch stringByAppendingPathComponent:@"request-loader.plist"];
+    paths.safeModeStatePath = [scratch stringByAppendingPathComponent:@"request-safe-mode.plist"];
+    paths.crashLogDirectory = [scratch stringByAppendingPathComponent:@"request-crashes"];
+    BurrowService *service = [[BurrowService alloc] initWithPaths:paths];
+    NSDate *since = [request.date dateByAddingTimeInterval:-60];
+    service.safeModeSince = since;
+    service.guardSince = since;
+    service.guardTrialUntil = [since dateByAddingTimeInterval:3600];
+    // Written now, as the system writes a report.
+    void (^add)(NSString *, NSDate *, NSString *) = ^(NSString *name, NSDate *written, NSString *from) {
+        NSString *copy = [reports stringByAppendingPathComponent:name];
+        [files copyItemAtPath:[fixtures stringByAppendingPathComponent:from] toPath:copy error:NULL];
+        [files setAttributes:@{ NSFileModificationDate : written } ofItemAtPath:copy error:NULL];
+    };
+    add(@"request-1.ips", [NSDate date], @"springboard-safe-mode.ips");
+    CHECK([service scan] == 0);
+    CHECK([service.springBoardSafeModeRequest isEqualToString:@"SpringBoard was sent SIGSEGV by killall"]);
+    CHECK([service.statistics[@"Crashes"] integerValue] == 0);
+    BurrowCrashAnalyzer *analyzer = [[BurrowCrashAnalyzer alloc] initWithTweakDirectories:@[] jailbreakRoots:@[]];
+    CHECK([[BurrowCrashLog alloc] initWithDirectory:paths.crashLogDirectory analyzer:analyzer packages:nil].entries.count ==
+          0);
+    [service resetSpringBoardSafeModeRequest];
+    CHECK(service.springBoardSafeModeRequest == nil);
+    // burrowd's own restart of SpringBoard is no crash either.
+    BurrowCrashReport *restart = variant(fixtures, @"springboard-safe-mode.ips", @{
+        @"\"byProc\": \"killall\"" : @"\"byProc\": \"burrowd\"",
+        @"\"signal\": \"SIGSEGV\"" : @"\"signal\": \"SIGKILL\"",
+    });
+    CHECK(restart.isEndedByBurrowd && !restart.isSpringBoardSafeModeRequest);
+    CHECK(!request.isEndedByBurrowd && !fixture(fixtures, @"guard-springboard-1.ips").isEndedByBurrowd);
+    NSString *restartText = [[NSString stringWithContentsOfFile:[fixtures stringByAppendingPathComponent:@"springboard-safe-mode.ips"]
+                                                       encoding:NSUTF8StringEncoding
+                                                          error:NULL]
+        stringByReplacingOccurrencesOfString:@"\"byProc\": \"killall\""
+                                  withString:@"\"byProc\": \"burrowd\""];
+    restartText = [restartText stringByReplacingOccurrencesOfString:@"\"signal\": \"SIGSEGV\""
+                                                         withString:@"\"signal\": \"SIGKILL\""];
+    NSString *restartCopy = [reports stringByAppendingPathComponent:@"restart.ips"];
+    [restartText writeToFile:restartCopy atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+    [service scan];
+    CHECK(service.springBoardSafeModeRequest == nil);
+    CHECK([service.statistics[@"Crashes"] integerValue] == 0);
+    CHECK(service.guardReason == nil);
+
+    // A press of a Safe Mode button in the trial is no second SpringBoard
+    // crash.
+    add(@"request-2.ips", [NSDate date], @"springboard-safe-mode-itself.ips");
+    [service scan];
+    CHECK([service.springBoardSafeModeRequest
+        isEqualToString:@"SpringBoard sent itself SIGSEGV, as a Safe Mode button in Control Center does"]);
+    CHECK([service.statistics[@"Crashes"] integerValue] == 0);
+    CHECK(service.guardReason == nil);
+    [service resetSpringBoardSafeModeRequest];
+    // An old report, as burrowd finds when it starts, asks for nothing.
+    add(@"request-3.ips", [NSDate dateWithTimeIntervalSinceNow:-3600], @"springboard-safe-mode-itself.ips");
+    [service scan];
+    CHECK(service.springBoardSafeModeRequest == nil);
+}
+
 // The guard: SpringBoard crashing twice in the trial, or any crash inside
 // Burrow's loader, and only after Burrow's loader took over.
 static void test_guard(NSString *fixtures, NSString *dpkg, NSString *scratch) {
@@ -1565,6 +1711,52 @@ static void test_ask_to_quit(NSString *scratch) {
     while (waitpid(waiter, &status, 0) < 0 && errno == EINTR) {
     }
     CHECK(WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM);
+}
+
+// SpringBoard's safe mode, as burrowd starts it and burrowctl and burrowd's
+// alert see it and leave it: this program, started again to wait, stands in
+// for SpringBoard.
+static void test_springboard_safe_mode(NSString *scratch) {
+    NSString *file = [scratch stringByAppendingPathComponent:@".eksafemode"];
+    CHECK(BurrowSpringBoardSafeMode(file) == nil);
+    CHECK([@"SpringBoard was sent SIGSEGV\n" writeToFile:file atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
+    NSDictionary *state = BurrowSpringBoardSafeMode(file);
+    CHECK([state[@"Reason"] isEqualToString:@"SpringBoard was sent SIGSEGV"]);
+    CHECK([state[@"Date"] isKindOfClass:[NSDate class]] && fabs([state[@"Date"] timeIntervalSinceNow]) < 60);
+    // A file another tool made empty still means safe mode.
+    CHECK([[NSData data] writeToFile:file atomically:YES]);
+    CHECK([BurrowSpringBoardSafeMode(file)[@"Reason"] isEqualToString:@""]);
+
+    NSString *me = NSBundle.mainBundle.executablePath;
+    char *argv[] = { (char *)me.fileSystemRepresentation, (char *)"--wait-for-signal", NULL };
+    pid_t waiter = 0;
+    CHECK(posix_spawn(&waiter, argv[0], NULL, NULL, argv, environ) == 0);
+    if (waiter <= 0) {
+        return;
+    }
+    usleep(100000);
+    NSError *error = nil;
+    CHECK(BurrowLeaveSpringBoardSafeMode(file, me, &error));
+    CHECK(![[NSFileManager defaultManager] fileExistsAtPath:file]);
+    int status = 0;
+    while (waitpid(waiter, &status, 0) < 0 && errno == EINTR) {
+    }
+    CHECK(WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM);
+    // Not in safe mode: nothing to remove, and that is no failure.
+    CHECK(BurrowLeaveSpringBoardSafeMode(file, [scratch stringByAppendingPathComponent:@"none"], &error));
+
+    // Starting it writes the reason and ends SpringBoard with SIGKILL.
+    CHECK(posix_spawn(&waiter, argv[0], NULL, NULL, argv, environ) == 0);
+    if (waiter <= 0) {
+        return;
+    }
+    usleep(100000);
+    CHECK(BurrowEnterSpringBoardSafeMode(file, me, @"SpringBoard was sent SIGSEGV by killall", &error));
+    CHECK([BurrowSpringBoardSafeMode(file)[@"Reason"] isEqualToString:@"SpringBoard was sent SIGSEGV by killall"]);
+    while (waitpid(waiter, &status, 0) < 0 && errno == EINTR) {
+    }
+    CHECK(WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL);
+    unlink(file.fileSystemRepresentation);
 }
 
 // A thin arm64e library with two classes, laid out as a linker does: the
@@ -2068,11 +2260,14 @@ int main(int argc, char **argv) {
                      [dir stringByAppendingPathComponent:@"safemode-dpkg"], scratch);
         test_guard([dir stringByAppendingPathComponent:@"safemode-fixtures"],
                    [dir stringByAppendingPathComponent:@"safemode-dpkg"], scratch);
+        test_springboard_safe_mode_request([dir stringByAppendingPathComponent:@"safemode-fixtures"],
+                                           [dir stringByAppendingPathComponent:@"safemode-dpkg"], scratch);
         test_engine_guard([dir stringByAppendingPathComponent:@"safemode-fixtures"],
                           [dir stringByAppendingPathComponent:@"safemode-dpkg"], scratch);
         test_tweak_filters([dir stringByAppendingPathComponent:@"safemode-fixtures"], scratch);
         test_inspect(scratch);
         test_ask_to_quit(scratch);
+        test_springboard_safe_mode(scratch);
         test_class_signing(scratch);
         test_tweak_injection(scratch);
         test_real_crashes(dir, scratch);

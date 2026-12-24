@@ -23,6 +23,32 @@ NSDate *_Nullable BurrowProcessStartDate(pid_t pid);
 // started before the date to quit, with SIGTERM as killall does. This
 // process is never asked. Returns the IDs of the processes asked.
 NSArray<NSNumber *> *BurrowAskToQuit(NSString *path, NSDate *startedBefore);
+// The same with another signal, such as SIGKILL.
+NSArray<NSNumber *> *BurrowSignalProcesses(NSString *path, NSDate *startedBefore, int signalNumber);
+
+// SpringBoard, which launchd starts again whenever it quits.
+extern NSString *const BurrowSpringBoardPath;
+
+// ElleKit's safe mode file, in /var/mobile itself: while it is there the
+// loader loads no tweaks into SpringBoard, and SpringBoard sent SIGSEGV by
+// another process makes it (src/loader.c).
+extern NSString *const BurrowSpringBoardSafeModePath;
+
+// When SpringBoard went into safe mode ("Date") and why ("Reason", the
+// file's text, which may be empty), or nil when the file at path is not
+// there.
+NSDictionary *_Nullable BurrowSpringBoardSafeMode(NSString *path);
+
+// Puts SpringBoard in safe mode: writes the reason to the file at path, for
+// the mobile user, as ElleKit does, and ends the program at springBoard with
+// SIGKILL, which no handler sees, so that launchd starts it again without
+// tweaks. NO, with the reason, when the file cannot be written.
+BOOL BurrowEnterSpringBoardSafeMode(NSString *path, NSString *springBoard, NSString *reason, NSError **error);
+
+// Leaves SpringBoard's safe mode: removes the file at path and asks the
+// program at springBoard to quit, so that launchd starts it again with its
+// tweaks. NO, with the reason, when the file cannot be removed.
+BOOL BurrowLeaveSpringBoardSafeMode(NSString *path, NSString *springBoard, NSError **error);
 
 // Whether a file is Mach-O code, thin or fat, by its first bytes.
 BOOL BurrowIsMachO(NSString *path);

@@ -13,12 +13,22 @@
 // It exits with 77 when the system will not map the loader's code from
 // where it is: on iOS 18.1.1 with RootHide, none from /tmp, where the tests
 // build their stand-in roots.
+//
+// It closes the loader once it has run, as Dopamine's systemhook does.
+//
+// For the tests of SpringBoard's safe mode, BURROW_TEST_THEN says what it
+// does after it prints: wait waits for a signal, kill-itself sends itself
+// SIGSEGV with kill(), as a Safe Mode button does, raise-itself with
+// raise(), and fault reads from an address that is not mapped.
 
 #include <dlfcn.h>
 #include <objc/runtime.h>
+#include <signal.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 static char loaded[4096];
 
@@ -54,11 +64,30 @@ int main(int argc, char **argv) {
             setenv(name, equals + 1, 1);
         }
     }
-    if (!dlopen(argv[1], RTLD_NOW)) {
+    void *handle = dlopen(argv[1], RTLD_NOW);
+    if (!handle) {
         const char *error = dlerror();
         fprintf(stderr, "%s\n", error);
         return error && strstr(error, "sandbox blocked mmap") ? 77 : 4;
     }
+    // As Dopamine's systemhook does: the loader has run, and nothing keeps
+    // it loaded but itself.
+    dlclose(handle);
     printf("%s\n", loaded);
-    return 0;
+    fflush(stdout);
+    const char *then = getenv("BURROW_TEST_THEN");
+    if (then && strcmp(then, "kill-itself") == 0) {
+        kill(getpid(), SIGSEGV);
+    } else if (then && strcmp(then, "raise-itself") == 0) {
+        raise(SIGSEGV);
+    } else if (then && strcmp(then, "fault") == 0) {
+        volatile int *nowhere = (volatile int *)(uintptr_t)16;
+        return *nowhere;
+    }
+    if (then && strcmp(then, "wait") == 0) {
+        for (;;) {
+            pause();
+        }
+    }
+    return then && strcmp(then, "kill-itself") == 0 ? 3 : 0;
 }

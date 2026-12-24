@@ -24,6 +24,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <poll.h>
+#include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -187,6 +189,100 @@ static void expect(const char *test, const char *label, const char *target, cons
     }
 }
 
+// How long a target may take to print and then to end, in milliseconds.
+#define TARGET_TIMEOUT 10000
+
+// Runs a target with BURROW_TEST_THEN set to then, sends it signal_number
+// (0: none) once it has printed, and returns how it ended, as waitpid gives
+// it, or -1. A target that will not map the loader's code gives
+// TARGET_CANNOT_MAP in *exited. The target starts with every signal's
+// default action and none blocked, whatever this process inherited, and one
+// that does not print or end in time is killed and counted as -1.
+static int signal_target(const char *target, const char *loader, const char *then, int signal_number, char *output,
+                         size_t size, int *exited) {
+    *exited = -1;
+    output[0] = '\0';
+    int fds[2];
+    if (pipe(fds) != 0) {
+        return -1;
+    }
+    posix_spawn_file_actions_t actions;
+    posix_spawn_file_actions_init(&actions);
+    posix_spawn_file_actions_adddup2(&actions, fds[1], STDOUT_FILENO);
+    posix_spawn_file_actions_addclose(&actions, fds[0]);
+    posix_spawn_file_actions_addclose(&actions, fds[1]);
+    posix_spawnattr_t attributes;
+    posix_spawnattr_init(&attributes);
+    sigset_t all, none;
+    sigfillset(&all);
+    sigemptyset(&none);
+    posix_spawnattr_setsigdefault(&attributes, &all);
+    posix_spawnattr_setsigmask(&attributes, &none);
+    posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK);
+    char *argv[] = { (char *)target, (char *)loader, NULL };
+    pid_t pid;
+    setenv("BURROW_TEST_THEN", then, 1);
+    int spawned = posix_spawn(&pid, target, &actions, &attributes, argv, environ);
+    unsetenv("BURROW_TEST_THEN");
+    posix_spawnattr_destroy(&attributes);
+    posix_spawn_file_actions_destroy(&actions);
+    close(fds[1]);
+    if (spawned != 0) {
+        close(fds[0]);
+        return -1;
+    }
+    // The first line says the loader has run.
+    size_t used = 0;
+    bool late = false;
+    while (used + 1 < size) {
+        struct pollfd ready = { fds[0], POLLIN, 0 };
+        int polled = poll(&ready, 1, TARGET_TIMEOUT);
+        if (polled < 0 && errno == EINTR) {
+            continue;
+        }
+        if (polled == 0) {
+            late = true;
+            break;
+        }
+        ssize_t count = read(fds[0], output + used, 1);
+        if (count < 0 && errno == EINTR) {
+            continue;
+        }
+        if (count <= 0 || output[used] == '\n') {
+            break;
+        }
+        used++;
+    }
+    output[used] = '\0';
+    close(fds[0]);
+    if (signal_number && !late) {
+        // Once it waits, in a system call.
+        usleep(200000);
+        kill(pid, signal_number);
+    }
+    int status = 0;
+    pid_t ended = 0;
+    for (int waited = 0; !late && waited < TARGET_TIMEOUT; waited += 50) {
+        ended = waitpid(pid, &status, WNOHANG);
+        if (ended != 0 && !(ended < 0 && errno == EINTR)) {
+            break;
+        }
+        usleep(50000);
+    }
+    if (ended <= 0) {
+        fprintf(stderr, "[loader] %s (%s, signal %d) did not %s in time\n", target, then, signal_number,
+                late ? "print" : "end");
+        kill(pid, SIGKILL);
+        while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+        }
+        return -1;
+    }
+    if (WIFEXITED(status)) {
+        *exited = WEXITSTATUS(status);
+    }
+    return status;
+}
+
 static bool join(char *out, const char *dir, const char *name) {
     int length = snprintf(out, PATH_MAX, "%s/%s", dir, name);
     return length > 0 && length < PATH_MAX;
@@ -256,6 +352,122 @@ static void test_old_abi(const char *loader, const char *scratch) {
         }
     }
     unlink(path);
+}
+
+static bool exists(const char *path) {
+    return access(path, F_OK) == 0;
+}
+
+static void check(bool passed, const char *what) {
+    checks++;
+    if (!passed) {
+        failures++;
+        fprintf(stderr, "[loader] SpringBoard safe mode: %s\n", what);
+    }
+}
+
+// ElleKit's safe mode in SpringBoard. loader-target stands in for SpringBoard
+// (BURROW_TEST_SPRINGBOARD) and LoaderTarget for any other process.
+// Whether the safe mode file holds just this reason.
+static bool reason_is(const char *file, const char *reason) {
+    char text[512] = { 0 };
+    FILE *in = fopen(file, "r");
+    if (!in) {
+        return false;
+    }
+    size_t length = fread(text, 1, sizeof text - 1, in);
+    fclose(in);
+    return length == strlen(reason) && memcmp(text, reason, length) == 0;
+}
+
+static bool ended_by(int status, int signal_number) {
+    return status != -1 && WIFSIGNALED(status) && WTERMSIG(status) == signal_number;
+}
+
+static void test_springboard_safe_mode(const char *loader, const char *plain, const char *app, const char *scratch) {
+    char file[PATH_MAX], output[4096];
+    if (!join(file, scratch, ".eksafemode")) {
+        check(false, "path too long");
+        return;
+    }
+    setenv("BURROW_TEST_SPRINGBOARD", plain, 1);
+    setenv("BURROW_TEST_SAFE_MODE_FILE", file, 1);
+    unlink(file);
+
+    // Without the file, SpringBoard loads its tweaks. SIGSEGV sent to it on
+    // purpose, from another process or with kill() from inside, asks for
+    // safe mode: the file is made with why, and SpringBoard ends with
+    // SIGKILL, to start again at once, in safe mode.
+    expect("SpringBoard, no safe mode", "loader-target", plain, loader, PLAIN_ALL);
+    int exited;
+    int status = signal_target(plain, loader, "wait", SIGSEGV, output, sizeof output, &exited);
+    if (exited == TARGET_CANNOT_MAP) {
+        skipped++;
+        fprintf(stderr, "[loader] SpringBoard safe mode: skipped, the system maps no code from %s\n", loader);
+        unsetenv("BURROW_TEST_SPRINGBOARD");
+        unsetenv("BURROW_TEST_SAFE_MODE_FILE");
+        return;
+    }
+    check(strcmp(output, PLAIN_ALL) == 0, "the target did not load its tweaks before the signal");
+    check(ended_by(status, SIGKILL), "SIGSEGV from another process did not end SpringBoard for safe mode");
+    check(reason_is(file, "SpringBoard was sent SIGSEGV by another process\n"),
+          "SIGSEGV from another process did not make the safe mode file");
+    unlink(file);
+    status = signal_target(plain, loader, "kill-itself", 0, output, sizeof output, &exited);
+    check(ended_by(status, SIGKILL), "kill() of SIGSEGV did not end SpringBoard for safe mode");
+    check(reason_is(file, "SpringBoard sent itself SIGSEGV, as a Safe Mode button in Control Center does\n"),
+          "kill() of SIGSEGV did not make the safe mode file");
+    unlink(file);
+
+    // A fault, and raise() after one, end it as before and make no file.
+    status = signal_target(plain, loader, "fault", 0, output, sizeof output, &exited);
+    check((ended_by(status, SIGSEGV) || ended_by(status, SIGBUS)) && !exists(file),
+          "a fault did not end SpringBoard as before");
+    status = signal_target(plain, loader, "raise-itself", 0, output, sizeof output, &exited);
+    check(ended_by(status, SIGSEGV) && !exists(file), "raise() did not end SpringBoard as before");
+    // Other processes take no requests.
+    status = signal_target(app, loader, "wait", SIGSEGV, output, sizeof output, &exited);
+    check(ended_by(status, SIGSEGV) && !exists(file), "another process took SIGSEGV for safe mode");
+    status = signal_target(plain, loader, "wait", SIGTERM, output, sizeof output, &exited);
+    check(status != -1 && WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM && !exists(file),
+          "SIGTERM without safe mode did not end SpringBoard as before");
+
+    // While the file is there, SpringBoard loads nothing; other processes
+    // load as before.
+    FILE *made = fopen(file, "w");
+    check(made && fclose(made) == 0, "cannot make the safe mode file");
+    expect("SpringBoard in safe mode", "loader-target", plain, loader, "");
+    expect("SpringBoard in safe mode", "LoaderTarget.app", app, loader, APP_ALL);
+    check(exists(file), "starting in safe mode removed the file");
+
+    // Another request keeps it.
+    status = signal_target(plain, loader, "kill-itself", 0, output, sizeof output, &exited);
+    check(ended_by(status, SIGKILL) && exists(file), "a request in safe mode left it");
+
+    // SIGKILL, as Codling's restart, keeps safe mode.
+    status = signal_target(plain, loader, "wait", SIGKILL, output, sizeof output, &exited);
+    check(strcmp(output, "") == 0, "SpringBoard in safe mode loaded tweaks");
+    check(status != -1 && WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL && exists(file), "SIGKILL left safe mode");
+
+    // Another process ending does not touch it.
+    status = signal_target(app, loader, "wait", SIGTERM, output, sizeof output, &exited);
+    check(status != -1 && WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM && exists(file),
+          "another process left safe mode");
+
+    // A normal restart, SIGTERM or SIGINT, leaves safe mode.
+    status = signal_target(plain, loader, "wait", SIGTERM, output, sizeof output, &exited);
+    check(status != -1 && WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM, "SIGTERM did not end SpringBoard");
+    check(!exists(file), "SIGTERM did not leave safe mode");
+    expect("SpringBoard after safe mode", "loader-target", plain, loader, PLAIN_ALL);
+    made = fopen(file, "w");
+    check(made && fclose(made) == 0, "cannot make the safe mode file");
+    status = signal_target(plain, loader, "wait", SIGINT, output, sizeof output, &exited);
+    check(status != -1 && WIFSIGNALED(status) && WTERMSIG(status) == SIGINT, "SIGINT did not end SpringBoard");
+    check(!exists(file), "SIGINT did not leave safe mode");
+
+    unlink(file);
+    unsetenv("BURROW_TEST_SPRINGBOARD");
+    unsetenv("BURROW_TEST_SAFE_MODE_FILE");
 }
 
 static int remove_entry(const char *path, const struct stat *info, int type, struct FTW *walk) {
@@ -421,6 +633,7 @@ int main(int argc, char **argv) {
     expect("the guard's marker removed", "LoaderTarget.app", app, loader, APP_ALL);
     unsetenv("BURROW_TEST_TWEAKS_OFF");
 
+    test_springboard_safe_mode(loader, plain, app, scratch);
     test_roothide(dir, scratch, plain, tweaks, shim);
     test_old_abi(loader, scratch);
     remove_tree(scratch);

@@ -38,6 +38,9 @@
 //   burrowctl resume          turn every tweak back on after the guard turned
 //                             them off, and watch SpringBoard closely again
 //                             (root only)
+//   burrowctl exit-safe-mode  leave SpringBoard's safe mode, which a Safe Mode
+//                             button or `killall -SEGV SpringBoard` starts,
+//                             and restart SpringBoard with its tweaks
 //   burrowctl trial           start the guard's trial; the package runs it
 //                             after each install and upgrade (root only)
 //
@@ -159,6 +162,13 @@ static int status(BurrowServicePaths *paths) {
                                          format_date(trial[@"Until"])]);
     } else if (since) {
         print(@"Guard:           watching for crashes inside Burrow");
+    }
+    NSDictionary *springBoard = BurrowSpringBoardSafeMode(BurrowSpringBoardSafeModePath);
+    if (springBoard) {
+        NSString *reason = [springBoard[@"Reason"] length] ? [NSString stringWithFormat:@": %@", springBoard[@"Reason"]] : @"";
+        print([NSString stringWithFormat:@"SpringBoard:     in safe mode, without tweaks, since %@%@ "
+                                         @"(burrowctl exit-safe-mode leaves it)",
+                                         format_date(springBoard[@"Date"]), reason]);
     }
     return 0;
 }
@@ -570,6 +580,20 @@ static int trial_command(void) {
     return 0;
 }
 
+static int exit_safe_mode_command(void) {
+    if (!BurrowSpringBoardSafeMode(BurrowSpringBoardSafeModePath)) {
+        print(@"SpringBoard is not in safe mode.");
+        return 0;
+    }
+    NSError *error = nil;
+    if (!BurrowLeaveSpringBoardSafeMode(BurrowSpringBoardSafeModePath, BurrowSpringBoardPath, &error)) {
+        print([NSString stringWithFormat:@"SpringBoard is still in safe mode: %@", error.localizedDescription]);
+        return 1;
+    }
+    print(@"SpringBoard left safe mode and starts again with its tweaks.");
+    return 0;
+}
+
 static int resume_command(void) {
     if (geteuid() != 0) {
         print(@"Turning the tweaks back on needs root.");
@@ -938,6 +962,13 @@ static int json_report(BurrowServicePaths *paths) {
         @"reason" : [off[@"Reason"] isKindOfClass:[NSString class]] ? off[@"Reason"] : @"",
     }
                                : [NSNull null];
+    // SpringBoard in ElleKit's safe mode: since when and why, while it is.
+    NSDictionary *springBoard = BurrowSpringBoardSafeMode(BurrowSpringBoardSafeModePath);
+    report[@"springBoardSafeMode"] = springBoard ? @{
+        @"date" : json_date(springBoard[@"Date"]),
+        @"reason" : springBoard[@"Reason"] ?: @"",
+    }
+                                                 : [NSNull null];
 
     // The settings, as the loader reads them.
     NSData *data = [NSData dataWithContentsOfFile:paths.settingsPath];
@@ -1088,6 +1119,9 @@ int main(int argc, char **argv) {
         if ([command isEqualToString:@"trial"] && argc == 2) {
             return trial_command();
         }
+        if ([command isEqualToString:@"exit-safe-mode"] && argc == 2) {
+            return exit_safe_mode_command();
+        }
         if ([command isEqualToString:@"loader"] && argc == 3) {
             return replaced(@"tweak loader");
         }
@@ -1096,7 +1130,7 @@ int main(int argc, char **argv) {
         }
         fprintf(stderr, "usage: burrowctl status | crashes [count] | clear-crashes | events | enable TWEAK [PROCESS] | "
                         "disable TWEAK [PROCESS] | json | check | "
-                        "why NAME|FILE | loaded NAME | tweaks | resume | trial\n");
+                        "why NAME|FILE | loaded NAME | tweaks | resume | trial | exit-safe-mode\n");
         return 2;
     }
 }

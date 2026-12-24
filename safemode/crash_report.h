@@ -66,6 +66,20 @@ NS_ASSUME_NONNULL_BEGIN
 // watchdog, such as drawing while the phone was locked (0x2bad45ec) or
 // holding a file lock in the background (0xdead10cc).
 @property (nonatomic, readonly) BOOL isKilledBySystem;
+// Who sent the signal that ended the process, as the report's termination
+// names it ("byProc", "byPid"): another process, as `killall` does, or the
+// process itself. pid is the process that ended.
+@property (nonatomic, readonly, copy, nullable) NSString *terminatingProcess;
+@property (nonatomic, readonly, nullable) NSNumber *terminatingPID;
+@property (nonatomic, readonly, nullable) NSNumber *pid;
+// SpringBoard ended by SIGSEGV sent on purpose: by another process, as
+// `killall -SEGV SpringBoard` does, or by SpringBoard itself with kill(), as
+// a Safe Mode button in Control Center does (it runs inside SpringBoard).
+// ElleKit's request for its safe mode, not a crash (src/loader.c).
+@property (nonatomic, readonly) BOOL isSpringBoardSafeModeRequest;
+// Ended by a signal burrowd sent, as when it restarts SpringBoard for the
+// guard or for safe mode: not a crash.
+@property (nonatomic, readonly) BOOL isEndedByBurrowd;
 // What the system said, such as "Process detected doing insecure drawing
 // while in secure mode": the explanation in the first termination reason,
 // or that reason itself.

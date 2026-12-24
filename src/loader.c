@@ -18,6 +18,18 @@
 // processes, a tweak whose arm64e Objective-C metadata (its classes or
 // constant strings) is not signed, which would crash the process as it loads
 // or as it first uses a constant string (objc_signing.h).
+//
+// In SpringBoard it also keeps ElleKit's safe mode, which tools such as
+// Safe Mode buttons in Control Center rely on: while ElleKit's file
+// /var/mobile/.eksafemode is there, SpringBoard starts without tweaks.
+// SIGSEGV sent to SpringBoard on purpose asks for it, as a Safe Mode button
+// does with kill() from inside SpringBoard and `killall -SEGV SpringBoard`
+// from outside: the loader's handler makes the file and ends SpringBoard
+// with SIGKILL, so that it starts again once, in safe mode. A fault, and raise() after
+// one, end SpringBoard as before. When the handler misses a request, such
+// as when a tweak replaced it, burrowd makes the file from the crash
+// report. A normal restart (SIGTERM or SIGINT) of SpringBoard in safe mode
+// removes the file, as do burrowd's alert and burrowctl exit-safe-mode.
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <dirent.h>
@@ -32,13 +44,18 @@
 #include <objc/runtime.h>
 #include <os/log.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/ucontext.h>
 #include <unistd.h>
+#ifndef BURROW_LOADER_TESTING
+#include <notify.h>
+#endif
 
 #include "jbroot.h"
 #include "objc_signing.h"
@@ -754,6 +771,179 @@ static bool safe_mode_requested(void) {
     return false;
 }
 
+// SpringBoard's safe mode (see the top of this file).
+
+// ElleKit's safe mode file: in /var/mobile itself, not in the jailbreak
+// root, where ElleKit and the tools that know it look for it.
+#define SPRINGBOARD_SAFE_MODE_FILE "/var/mobile/.eksafemode"
+#define SPRINGBOARD_PATH "/System/Library/CoreServices/SpringBoard.app/SpringBoard"
+#ifndef BURROW_LOADER_TESTING
+// Posted when SpringBoard starts in safe mode, for burrowd's alert.
+#define SPRINGBOARD_SAFE_MODE_NOTIFICATION "com.nexusjb.burrow.springboard-safe-mode"
+#endif
+
+// The file's path, for the signal handlers, which may only use what is
+// ready before they run.
+static char safe_mode_file[PATH_MAX];
+
+// What SIGSEGV did before the loader's handler, to give a fault back to.
+static struct sigaction before_request;
+
+// XNU's numbers for kill() and pthread_kill() (bsd/kern/syscalls.master),
+// which stay in x16 after the system call.
+enum {
+    SYSCALL_KILL = 37,
+    SYSCALL_PTHREAD_KILL = 328,
+    // The exception class of svc in ESR: the last time the thread entered
+    // the kernel, it made a system call.
+    EXCEPTION_CLASS_SVC64 = 0x15,
+};
+
+static void write_reason(const char *reason) {
+    int fd = open(safe_mode_file, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    if (fd >= 0) {
+        size_t length = strlen(reason);
+        while (length > 0) {
+            ssize_t written = write(fd, reason, length);
+            if (written <= 0) {
+                break;
+            }
+            reason += written;
+            length -= (size_t)written;
+        }
+        close(fd);
+    }
+}
+
+// SIGSEGV in SpringBoard. A fault stops the thread at the instruction that
+// faulted, and the exception state names the fault (a data or instruction
+// abort, or a pointer authentication failure). A signal that was sent
+// arrives as the thread leaves the kernel, and when it had entered the
+// kernel with a system call, as a thread waiting for events or calling
+// kill() has, the exception state says svc. So svc there means the signal
+// was sent, never a fault. kill() is a Safe Mode button inside SpringBoard,
+// pthread_kill() is raise(), as a crash reporter uses after it caught a
+// fault, and anything else came from another process. A signal sent while
+// the thread ran its own code has an older exception state and is taken
+// for a fault: returning from the handler then ignores it.
+static void safe_mode_request(int signal_number, siginfo_t *info, void *context) {
+    (void)info;
+    sigaction(SIGSEGV, &before_request, NULL);
+#if defined(__arm64__)
+    const ucontext_t *state = context;
+    uint32_t exception_class = state && state->uc_mcontext ? (state->uc_mcontext->__es.__esr >> 26) & 0x3f : 0;
+    if (exception_class == EXCEPTION_CLASS_SVC64) {
+        uint64_t call = state->uc_mcontext->__ss.__x[16];
+        if (call == SYSCALL_PTHREAD_KILL) {
+            // Blocked until the handler returns, then as it was.
+            raise(signal_number);
+            return;
+        }
+        write_reason(call == SYSCALL_KILL
+                         ? "SpringBoard sent itself SIGSEGV, as a Safe Mode button in Control Center does\n"
+                         : "SpringBoard was sent SIGSEGV by another process\n");
+        // As a package manager's restart does: launchd starts SpringBoard
+        // again at once after a signal, but after a clean exit only when
+        // something asks for it, which took 45 seconds on iOS 26.0. No
+        // crash report is written for SIGKILL.
+        kill(getpid(), SIGKILL);
+        _exit(1);
+    }
+#else
+    (void)context;
+#endif
+    // A fault: the instruction runs again and faults as before.
+    (void)signal_number;
+}
+
+// The jailbreak may close the loader as soon as it has run, as Dopamine's
+// systemhook does, and dyld then unloads it: a signal handler of its own
+// would then point at nothing, and the signal would crash SpringBoard
+// outside any image. So before it catches a signal, the loader keeps itself
+// loaded for good.
+static bool keep_loaded(void) {
+    Dl_info info;
+    if (!dladdr((const void *)burrow_code_address((const void *)keep_loaded), &info) || !info.dli_fname) {
+        return false;
+    }
+    return dlopen(info.dli_fname, RTLD_NOW | RTLD_NOLOAD | RTLD_NODELETE) != NULL;
+}
+
+static void catch_safe_mode_requests(void) {
+    struct sigaction action;
+    memset(&action, 0, sizeof action);
+    action.sa_sigaction = safe_mode_request;
+    action.sa_flags = SA_SIGINFO;
+    sigemptyset(&action.sa_mask);
+    sigaction(SIGSEGV, &action, &before_request);
+}
+
+// Whether this process is the program at path. The names are compared
+// first, so that in every other process the paths are not resolved.
+static bool is_program(const char *path) {
+    char executable[PATH_MAX], resolved[PATH_MAX], wanted[PATH_MAX];
+    uint32_t size = sizeof executable;
+    if (!path || _NSGetExecutablePath(executable, &size) != 0) {
+        return false;
+    }
+    const char *name = strrchr(executable, '/');
+    const char *wanted_name = strrchr(path, '/');
+    if (strcmp(name ? name + 1 : executable, wanted_name ? wanted_name + 1 : path) != 0) {
+        return false;
+    }
+    return realpath(executable, resolved) && realpath(path, wanted) && strcmp(resolved, wanted) == 0;
+}
+
+// SIGTERM or SIGINT in SpringBoard in safe mode: a normal restart, which
+// leaves safe mode, as in ElleKit.
+static void leave_safe_mode(int signal_number, siginfo_t *info, void *context) {
+    (void)info;
+    (void)context;
+    unlink(safe_mode_file);
+    raise(signal_number);
+}
+
+static void catch_signal(int signal_number, void (*handler)(int, siginfo_t *, void *)) {
+    struct sigaction action;
+    memset(&action, 0, sizeof action);
+    action.sa_sigaction = handler;
+    action.sa_flags = SA_SIGINFO | SA_RESETHAND | SA_NODEFER;
+    sigemptyset(&action.sa_mask);
+    sigaction(signal_number, &action, NULL);
+}
+
+// Whether SpringBoard starts without tweaks: in SpringBoard, at springboard,
+// while the safe mode file is there. SpringBoard also takes requests for it
+// from then on. In any other process, false, and nothing changes.
+static bool springboard_safe_mode(const char *springboard, const char *file) {
+    // SpringBoard first: other processes, such as sandboxed apps, never
+    // look for the file.
+    if (!file || strlen(file) >= sizeof safe_mode_file || !is_program(springboard)) {
+        return false;
+    }
+    memcpy(safe_mode_file, file, strlen(file) + 1);
+    // Without its handlers, burrowd's report path and its alert still
+    // enter and leave safe mode.
+    bool kept = keep_loaded();
+    if (kept) {
+        catch_safe_mode_requests();
+    } else {
+        os_log_error(OS_LOG_DEFAULT, "Burrow: cannot keep the loader loaded; SpringBoard's signals are left alone");
+    }
+    if (access(file, F_OK) != 0) {
+        return false;
+    }
+    if (kept) {
+        catch_signal(SIGTERM, leave_safe_mode);
+        catch_signal(SIGINT, leave_safe_mode);
+    }
+#ifndef BURROW_LOADER_TESTING
+    notify_post(SPRINGBOARD_SAFE_MODE_NOTIFICATION);
+#endif
+    os_log(OS_LOG_DEFAULT, "Burrow: SpringBoard is in safe mode; no tweaks loaded");
+    return true;
+}
+
 #ifndef BURROW_LOADER_TESTING
 // out = root followed by path, when it fits.
 static bool join_path(char out[PATH_MAX], const char *root, const char *path) {
@@ -780,7 +970,9 @@ __attribute__((constructor)) static void burrow_loader_start(void) {
     const char *directory = getenv("BURROW_TEST_TWEAK_DIRECTORY");
     const char *settings = getenv("BURROW_TEST_LOADER_SETTINGS");
     const char *old_abi_shim = getenv("BURROW_TEST_OLD_ABI_SHIM");
-    if (turned_off_by_guard(getenv("BURROW_TEST_TWEAKS_OFF")) || !directory || !settings) {
+    if (turned_off_by_guard(getenv("BURROW_TEST_TWEAKS_OFF")) ||
+        springboard_safe_mode(getenv("BURROW_TEST_SPRINGBOARD"), getenv("BURROW_TEST_SAFE_MODE_FILE")) ||
+        !directory || !settings) {
         return;
     }
 #else
@@ -796,7 +988,7 @@ __attribute__((constructor)) static void burrow_loader_start(void) {
         os_log_error(OS_LOG_DEFAULT, "Burrow: the jailbreak root's path is too long; no tweaks loaded");
         return;
     }
-    if (turned_off_by_guard(marker)) {
+    if (turned_off_by_guard(marker) || springboard_safe_mode(SPRINGBOARD_PATH, SPRINGBOARD_SAFE_MODE_FILE)) {
         return;
     }
     // The shim's path is where the old ABI shim's package puts it, as for

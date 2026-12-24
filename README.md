@@ -40,6 +40,9 @@ works on real devices.
   15 minutes after Burrow is installed or updated, Burrow turns every tweak
   off until you turn them back on and restarts SpringBoard without them, so
   the device keeps working.
+- **ElleKit's safe mode for SpringBoard.** A Safe Mode button, or `killall
+  -SEGV SpringBoard`, restarts SpringBoard without tweaks, with an alert to
+  leave it, as with ElleKit.
 - **Crash attribution.** Burrow records which tweak was involved in a crash, so
   that [Codling](https://github.com/Nexus-jb/codling) can send the report to the
   tweak's developer, only with your consent.

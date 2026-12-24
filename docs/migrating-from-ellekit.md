@@ -88,6 +88,15 @@ the crash to Burrow.
 Dopamine's own way out stays too: turning tweak injection off in its
 settings loads no tweak loader at all.
 
+## Safe mode
+
+A Safe Mode button, such as one in Control Center, or `killall -SEGV
+SpringBoard`, restarts SpringBoard without tweaks, as with ElleKit, using
+ElleKit's own file, `/var/mobile/.eksafemode`. An alert says so, with Exit
+Safe Mode; `burrowctl exit-safe-mode` and a normal respring leave it too.
+Unlike ElleKit, a SpringBoard crash does not start it: Safe Mode turns off
+only the tweak it suspects, in the process that crashed.
+
 ## Checking what is in use
 
 ```sh

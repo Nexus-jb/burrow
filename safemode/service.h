@@ -58,6 +58,14 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly, copy, nullable) NSString *engineGuardReason;
 - (void)resetEngineGuard;
 
+// When a new report shows SpringBoard was sent SIGSEGV on purpose
+// (BurrowCrashReport.isSpringBoardSafeModeRequest), why, naming who sent
+// it. The owner of the service then puts SpringBoard in ElleKit's safe
+// mode. Such a report is a request, not a crash: it is neither logged nor
+// counted.
+@property (nonatomic, readonly, copy, nullable) NSString *springBoardSafeModeRequest;
+- (void)resetSpringBoardSafeModeRequest;
+
 extern const NSInteger BurrowReportDirectoryMissing;
 extern const NSInteger BurrowReportDirectoryUnreadable;
 
