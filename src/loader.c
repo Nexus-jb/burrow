@@ -819,7 +819,7 @@ static void enter_safe_mode(int signal_number, siginfo_t *info, void *context) {
             (void)written;
             close(file);
         }
-        raise(SIGKILL);
+        kill(getpid(), SIGKILL);
     }
     raise(signal_number);
 }

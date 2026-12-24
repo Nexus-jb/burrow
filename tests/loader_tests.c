@@ -24,6 +24,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <poll.h>
 #include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -188,10 +189,15 @@ static void expect(const char *test, const char *label, const char *target, cons
     }
 }
 
+// How long a target may take to print and then to end, in milliseconds.
+#define TARGET_TIMEOUT 10000
+
 // Runs a target with BURROW_TEST_THEN set to then, sends it signal_number
 // (0: none) once it has printed, and returns how it ended, as waitpid gives
 // it, or -1. A target that will not map the loader's code gives
-// TARGET_CANNOT_MAP in *exited.
+// TARGET_CANNOT_MAP in *exited. The target starts with every signal's
+// default action and none blocked, whatever this process inherited, and one
+// that does not print or end in time is killed and counted as -1.
 static int signal_target(const char *target, const char *loader, const char *then, int signal_number, char *output,
                          size_t size, int *exited) {
     *exited = -1;
@@ -205,11 +211,20 @@ static int signal_target(const char *target, const char *loader, const char *the
     posix_spawn_file_actions_adddup2(&actions, fds[1], STDOUT_FILENO);
     posix_spawn_file_actions_addclose(&actions, fds[0]);
     posix_spawn_file_actions_addclose(&actions, fds[1]);
+    posix_spawnattr_t attributes;
+    posix_spawnattr_init(&attributes);
+    sigset_t all, none;
+    sigfillset(&all);
+    sigemptyset(&none);
+    posix_spawnattr_setsigdefault(&attributes, &all);
+    posix_spawnattr_setsigmask(&attributes, &none);
+    posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK);
     char *argv[] = { (char *)target, (char *)loader, NULL };
     pid_t pid;
     setenv("BURROW_TEST_THEN", then, 1);
-    int spawned = posix_spawn(&pid, target, &actions, NULL, argv, environ);
+    int spawned = posix_spawn(&pid, target, &actions, &attributes, argv, environ);
     unsetenv("BURROW_TEST_THEN");
+    posix_spawnattr_destroy(&attributes);
     posix_spawn_file_actions_destroy(&actions);
     close(fds[1]);
     if (spawned != 0) {
@@ -218,7 +233,17 @@ static int signal_target(const char *target, const char *loader, const char *the
     }
     // The first line says the loader has run.
     size_t used = 0;
+    bool late = false;
     while (used + 1 < size) {
+        struct pollfd ready = { fds[0], POLLIN, 0 };
+        int polled = poll(&ready, 1, TARGET_TIMEOUT);
+        if (polled < 0 && errno == EINTR) {
+            continue;
+        }
+        if (polled == 0) {
+            late = true;
+            break;
+        }
         ssize_t count = read(fds[0], output + used, 1);
         if (count < 0 && errno == EINTR) {
             continue;
@@ -229,17 +254,27 @@ static int signal_target(const char *target, const char *loader, const char *the
         used++;
     }
     output[used] = '\0';
-    if (signal_number) {
+    close(fds[0]);
+    if (signal_number && !late) {
         kill(pid, signal_number);
     }
-    int status;
-    while (waitpid(pid, &status, 0) < 0) {
-        if (errno != EINTR) {
-            close(fds[0]);
-            return -1;
+    int status = 0;
+    pid_t ended = 0;
+    for (int waited = 0; !late && waited < TARGET_TIMEOUT; waited += 50) {
+        ended = waitpid(pid, &status, WNOHANG);
+        if (ended != 0 && !(ended < 0 && errno == EINTR)) {
+            break;
         }
+        usleep(50000);
     }
-    close(fds[0]);
+    if (ended <= 0) {
+        fprintf(stderr, "[loader] %s (%s, signal %d) did not %s in time\n", target, then, signal_number,
+                late ? "print" : "end");
+        kill(pid, SIGKILL);
+        while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+        }
+        return -1;
+    }
     if (WIFEXITED(status)) {
         *exited = WEXITSTATUS(status);
     }
