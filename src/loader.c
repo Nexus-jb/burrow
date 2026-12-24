@@ -24,8 +24,8 @@
 // /var/mobile/.eksafemode is there, SpringBoard starts without tweaks.
 // SIGSEGV sent to SpringBoard on purpose asks for it, as a Safe Mode button
 // does with kill() from inside SpringBoard and `killall -SEGV SpringBoard`
-// from outside: the loader's handler makes the file and SpringBoard exits,
-// so that it starts again once, in safe mode. A fault, and raise() after
+// from outside: the loader's handler makes the file and ends SpringBoard
+// with SIGKILL, so that it starts again once, in safe mode. A fault, and raise() after
 // one, end SpringBoard as before. When the handler misses a request, such
 // as when a tweak replaced it, burrowd makes the file from the crash
 // report. A normal restart (SIGTERM or SIGINT) of SpringBoard in safe mode
@@ -842,7 +842,12 @@ static void safe_mode_request(int signal_number, siginfo_t *info, void *context)
         write_reason(call == SYSCALL_KILL
                          ? "SpringBoard sent itself SIGSEGV, as a Safe Mode button in Control Center does\n"
                          : "SpringBoard was sent SIGSEGV by another process\n");
-        _exit(0);
+        // As a package manager's restart does: launchd starts SpringBoard
+        // again at once after a signal, but after a clean exit only when
+        // something asks for it, which took 45 seconds on iOS 26.0. No
+        // crash report is written for SIGKILL.
+        kill(getpid(), SIGKILL);
+        _exit(1);
     }
 #else
     (void)context;

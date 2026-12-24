@@ -229,9 +229,11 @@ ElleKit's safe mode, and Burrow keeps it in SpringBoard:
   Control Center does, since Control Center's modules run inside
   SpringBoard, or by another process, as `killall -SEGV SpringBoard` does.
   The loader's SIGSEGV handler in SpringBoard takes it: it makes ElleKit's
-  file `/var/mobile/.eksafemode`, saying who sent the signal, and
-  SpringBoard exits, so that it starts again once, in safe mode, and no
-  crash report is written. The kernel says nothing of who sent a SIGSEGV,
+  file `/var/mobile/.eksafemode`, saying who sent the signal, and ends
+  SpringBoard with SIGKILL, as a package manager's restart does, so that it
+  starts again at once, in safe mode, and no crash report is written.
+  After a clean exit launchd starts SpringBoard only when something asks
+  for it, which took about 45 seconds on iOS 26.0. The kernel says nothing of who sent a SIGSEGV,
   so the handler goes by where the thread stopped: a fault names itself in
   the exception state (a data or instruction abort, or a pointer
   authentication failure), and a signal that arrives as a system call

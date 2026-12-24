@@ -384,10 +384,6 @@ static bool ended_by(int status, int signal_number) {
     return status != -1 && WIFSIGNALED(status) && WTERMSIG(status) == signal_number;
 }
 
-static bool exited_cleanly(int status) {
-    return status != -1 && WIFEXITED(status) && WEXITSTATUS(status) == 0;
-}
-
 static void test_springboard_safe_mode(const char *loader, const char *plain, const char *app, const char *scratch) {
     char file[PATH_MAX], output[4096];
     if (!join(file, scratch, ".eksafemode")) {
@@ -400,8 +396,8 @@ static void test_springboard_safe_mode(const char *loader, const char *plain, co
 
     // Without the file, SpringBoard loads its tweaks. SIGSEGV sent to it on
     // purpose, from another process or with kill() from inside, asks for
-    // safe mode: the file is made with why, and SpringBoard exits, to start
-    // again once, in safe mode.
+    // safe mode: the file is made with why, and SpringBoard ends with
+    // SIGKILL, to start again at once, in safe mode.
     expect("SpringBoard, no safe mode", "loader-target", plain, loader, PLAIN_ALL);
     int exited;
     int status = signal_target(plain, loader, "wait", SIGSEGV, output, sizeof output, &exited);
@@ -413,12 +409,12 @@ static void test_springboard_safe_mode(const char *loader, const char *plain, co
         return;
     }
     check(strcmp(output, PLAIN_ALL) == 0, "the target did not load its tweaks before the signal");
-    check(exited_cleanly(status), "SIGSEGV from another process did not end SpringBoard for safe mode");
+    check(ended_by(status, SIGKILL), "SIGSEGV from another process did not end SpringBoard for safe mode");
     check(reason_is(file, "SpringBoard was sent SIGSEGV by another process\n"),
           "SIGSEGV from another process did not make the safe mode file");
     unlink(file);
     status = signal_target(plain, loader, "kill-itself", 0, output, sizeof output, &exited);
-    check(exited_cleanly(status), "kill() of SIGSEGV did not end SpringBoard for safe mode");
+    check(ended_by(status, SIGKILL), "kill() of SIGSEGV did not end SpringBoard for safe mode");
     check(reason_is(file, "SpringBoard sent itself SIGSEGV, as a Safe Mode button in Control Center does\n"),
           "kill() of SIGSEGV did not make the safe mode file");
     unlink(file);
@@ -446,7 +442,7 @@ static void test_springboard_safe_mode(const char *loader, const char *plain, co
 
     // Another request keeps it.
     status = signal_target(plain, loader, "kill-itself", 0, output, sizeof output, &exited);
-    check(exited_cleanly(status) && exists(file), "a request in safe mode left it");
+    check(ended_by(status, SIGKILL) && exists(file), "a request in safe mode left it");
 
     // SIGKILL, as Codling's restart, keeps safe mode.
     status = signal_target(plain, loader, "wait", SIGKILL, output, sizeof output, &exited);
