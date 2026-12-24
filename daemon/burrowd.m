@@ -9,6 +9,10 @@
 // crashes twice in the trial after an install or an upgrade, it turns every
 // tweak off (BurrowTurnTweaksOff) until the user turns them back on, and
 // restarts SpringBoard so it runs without them.
+//
+// SpringBoard's safe mode, as ElleKit has it (src/loader.c): when SpringBoard
+// starts in it, burrowd says so on the screen, with Exit Safe Mode, as
+// ElleKit's own alert does.
 
 #import <Foundation/Foundation.h>
 
@@ -17,16 +21,88 @@
 #import "state.h"
 
 #include <fcntl.h>
+#include <notify.h>
 #include <os/log.h>
 #include <unistd.h>
+
+// CFUserNotification is in iOS's CoreFoundation; its header is in the macOS
+// SDK only.
+#if __has_include(<CoreFoundation/CFUserNotification.h>)
+#include <CoreFoundation/CFUserNotification.h>
+#else
+typedef struct __CFUserNotification *CFUserNotificationRef;
+CF_EXPORT CFUserNotificationRef CFUserNotificationCreate(CFAllocatorRef allocator, CFTimeInterval timeout,
+                                                         CFOptionFlags flags, SInt32 *error,
+                                                         CFDictionaryRef dictionary);
+CF_EXPORT SInt32 CFUserNotificationReceiveResponse(CFUserNotificationRef notification, CFTimeInterval timeout,
+                                                   CFOptionFlags *response);
+CF_EXPORT const CFStringRef kCFUserNotificationAlertHeaderKey;
+CF_EXPORT const CFStringRef kCFUserNotificationAlertMessageKey;
+CF_EXPORT const CFStringRef kCFUserNotificationDefaultButtonTitleKey;
+CF_EXPORT const CFStringRef kCFUserNotificationAlternateButtonTitleKey;
+enum {
+    kCFUserNotificationNoteAlertLevel = 1,
+    kCFUserNotificationDefaultResponse = 0,
+};
+#endif
 
 // How long to wait after a directory changes: the system writes a report
 // in more than one step.
 static const int64_t SettleSeconds = 3;
 // A full look every few minutes, for directories created after start.
 static const int64_t RescanSeconds = 300;
-// launchd starts SpringBoard again whenever it quits.
-static NSString *const SpringBoardPath = @"/System/Library/CoreServices/SpringBoard.app/SpringBoard";
+// What the loader posts when SpringBoard starts in safe mode.
+static const char SafeModeNotification[] = "com.nexusjb.burrow.springboard-safe-mode";
+// SpringBoard shows alerts once it is up.
+static const int64_t AlertDelaySeconds = 3;
+
+// Says on the screen that SpringBoard is in safe mode, and leaves it when
+// the user asks. One alert at a time: SpringBoard ends a shown alert when it
+// quits, and starting again in safe mode brings a new one.
+static void ShowSpringBoardSafeModeAlert(dispatch_queue_t queue) {
+    static BOOL showing = NO;
+    if (showing || !BurrowSpringBoardSafeMode(BurrowSpringBoardSafeModePath)) {
+        return;
+    }
+    showing = YES;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, AlertDelaySeconds * NSEC_PER_SEC),
+                   dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        @autoreleasepool {
+            NSDictionary *contents = @{
+                (__bridge NSString *)kCFUserNotificationAlertHeaderKey : @"Safe Mode",
+                (__bridge NSString *)kCFUserNotificationAlertMessageKey :
+                    @"SpringBoard started without tweaks because it was asked to enter Safe Mode. Tweaks still load "
+                    @"into apps. Exit Safe Mode to restart SpringBoard with its tweaks.",
+                (__bridge NSString *)kCFUserNotificationDefaultButtonTitleKey : @"Exit Safe Mode",
+                (__bridge NSString *)kCFUserNotificationAlternateButtonTitleKey : @"Dismiss",
+            };
+            SInt32 error = 0;
+            CFUserNotificationRef alert = CFUserNotificationCreate(kCFAllocatorDefault, 0,
+                                                                  kCFUserNotificationNoteAlertLevel, &error,
+                                                                  (__bridge CFDictionaryRef)contents);
+            CFOptionFlags response = 1;
+            if (alert) {
+                CFUserNotificationReceiveResponse(alert, 0, &response);
+                CFRelease(alert);
+            } else {
+                os_log_error(OS_LOG_DEFAULT, "burrowd: cannot show the safe mode alert (%d)", (int)error);
+            }
+            dispatch_async(queue, ^{
+                showing = NO;
+                if ((response & 3) == kCFUserNotificationDefaultResponse) {
+                    NSError *failure = nil;
+                    if (BurrowLeaveSpringBoardSafeMode(BurrowSpringBoardSafeModePath, BurrowSpringBoardPath,
+                                                       &failure)) {
+                        os_log(OS_LOG_DEFAULT, "burrowd: left SpringBoard's safe mode");
+                    } else {
+                        os_log_error(OS_LOG_DEFAULT, "burrowd: cannot leave SpringBoard's safe mode: %{public}@",
+                                     failure.localizedDescription);
+                    }
+                }
+            });
+        }
+    });
+}
 
 int main(void) {
     @autoreleasepool {
@@ -73,7 +149,7 @@ int main(void) {
                         // second, before its report is written, so the one
                         // running now loaded its tweaks. Restarted, it comes
                         // back without them.
-                        if (BurrowAskToQuit(SpringBoardPath, [NSDate date]).count) {
+                        if (BurrowAskToQuit(BurrowSpringBoardPath, [NSDate date]).count) {
                             os_log(OS_LOG_DEFAULT, "burrowd: restarted SpringBoard without tweaks");
                         }
                     } else {
@@ -127,6 +203,12 @@ int main(void) {
                                   RescanSeconds * NSEC_PER_SEC, 10 * NSEC_PER_SEC);
         dispatch_source_set_event_handler(timer, scan);
         dispatch_resume(timer);
+
+        int safeModeToken;
+        notify_register_dispatch(SafeModeNotification, &safeModeToken, queue, ^(int token) {
+            (void)token;
+            ShowSpringBoardSafeModeAlert(queue);
+        });
 
         dispatch_async(queue, scan);
         dispatch_main();

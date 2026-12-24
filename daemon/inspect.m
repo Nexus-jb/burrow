@@ -6,6 +6,7 @@
 #include <mach-o/fat.h>
 #include <mach-o/loader.h>
 #include <mach-o/nlist.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
 #include <stddef.h>
@@ -182,6 +183,32 @@ NSDate *BurrowProcessStartDate(pid_t pid) {
     }
     struct timeval start = info.kp_proc.p_starttime;
     return [NSDate dateWithTimeIntervalSince1970:(double)start.tv_sec + (double)start.tv_usec / 1e6];
+}
+
+NSString *const BurrowSpringBoardPath = @"/System/Library/CoreServices/SpringBoard.app/SpringBoard";
+NSString *const BurrowSpringBoardSafeModePath = @"/var/mobile/.eksafemode";
+
+NSDictionary *BurrowSpringBoardSafeMode(NSString *path) {
+    NSDictionary *attributes = [[NSFileManager defaultManager] attributesOfItemAtPath:path error:NULL];
+    if (!attributes) {
+        return nil;
+    }
+    NSData *data = [NSData dataWithContentsOfFile:path];
+    NSString *text = data.length <= 4096 && data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
+    NSString *reason = [text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] ?: @"";
+    NSDate *date = attributes.fileModificationDate;
+    return date ? @{ @"Date" : date, @"Reason" : reason } : @{ @"Reason" : reason };
+}
+
+BOOL BurrowLeaveSpringBoardSafeMode(NSString *path, NSString *springBoard, NSError **error) {
+    if (unlink(path.fileSystemRepresentation) != 0 && errno != ENOENT) {
+        if (error) {
+            *error = [NSError errorWithDomain:NSPOSIXErrorDomain code:errno userInfo:nil];
+        }
+        return NO;
+    }
+    BurrowAskToQuit(springBoard, [NSDate date]);
+    return YES;
 }
 
 NSArray<NSNumber *> *BurrowAskToQuit(NSString *path, NSDate *startedBefore) {

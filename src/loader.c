@@ -18,6 +18,15 @@
 // processes, a tweak whose arm64e Objective-C metadata (its classes or
 // constant strings) is not signed, which would crash the process as it loads
 // or as it first uses a constant string (objc_signing.h).
+//
+// In SpringBoard it also keeps ElleKit's safe mode, which tools such as
+// Safe Mode buttons in Control Center rely on: SpringBoard sent SIGSEGV by
+// another process, as `killall -SEGV SpringBoard` does, makes ElleKit's
+// file /var/mobile/.eksafemode and restarts, and while that file is there
+// SpringBoard starts without tweaks. A normal restart (SIGTERM or SIGINT) of SpringBoard
+// in safe mode removes the file, as do burrowd's alert and burrowctl
+// exit-safe-mode. A real crash is left alone, so that its report, and Safe
+// Mode's suspect, stay as they were.
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <dirent.h>
@@ -32,6 +41,7 @@
 #include <objc/runtime.h>
 #include <os/log.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -39,6 +49,9 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#ifndef BURROW_LOADER_TESTING
+#include <notify.h>
+#endif
 
 #include "jbroot.h"
 #include "objc_signing.h"
@@ -754,6 +767,102 @@ static bool safe_mode_requested(void) {
     return false;
 }
 
+// SpringBoard's safe mode (see the top of this file).
+
+// ElleKit's safe mode file: in /var/mobile itself, not in the jailbreak
+// root, where ElleKit and the tools that know it look for it.
+#define SPRINGBOARD_SAFE_MODE_FILE "/var/mobile/.eksafemode"
+#define SPRINGBOARD_PATH "/System/Library/CoreServices/SpringBoard.app/SpringBoard"
+#ifndef BURROW_LOADER_TESTING
+// Posted when SpringBoard starts in safe mode, for burrowd's alert.
+#define SPRINGBOARD_SAFE_MODE_NOTIFICATION "com.nexusjb.burrow.springboard-safe-mode"
+#endif
+
+// The file's path, for the signal handlers, which may only use what is
+// ready before they run.
+static char safe_mode_file[PATH_MAX];
+
+// Whether this process is the program at path. The names are compared
+// first, so that in every other process the paths are not resolved.
+static bool is_program(const char *path) {
+    char executable[PATH_MAX], resolved[PATH_MAX], wanted[PATH_MAX];
+    uint32_t size = sizeof executable;
+    if (!path || _NSGetExecutablePath(executable, &size) != 0) {
+        return false;
+    }
+    const char *name = strrchr(executable, '/');
+    const char *wanted_name = strrchr(path, '/');
+    if (strcmp(name ? name + 1 : executable, wanted_name ? wanted_name + 1 : path) != 0) {
+        return false;
+    }
+    return realpath(executable, resolved) && realpath(path, wanted) && strcmp(resolved, wanted) == 0;
+}
+
+// SIGSEGV in SpringBoard. SA_RESETHAND has put back the default action.
+// Sent by another process, it asks for safe mode: the handler makes the file
+// and ends SpringBoard with SIGKILL, as a restart does, so that no crash is
+// reported or counted, and launchd starts SpringBoard again, without
+// tweaks. Anything else is a crash and ends the process as it would have:
+// after a real fault the handler returns, the faulting code runs again and
+// the crash report is the same; SIGSEGV that SpringBoard raised itself is
+// raised again.
+static void enter_safe_mode(int signal_number, siginfo_t *info, void *context) {
+    (void)context;
+    if (info && (info->si_code == SEGV_MAPERR || info->si_code == SEGV_ACCERR)) {
+        return;
+    }
+    if (info && info->si_code == SI_USER && info->si_pid != getpid()) {
+        int file = open(safe_mode_file, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+        if (file >= 0) {
+            static const char reason[] = "SpringBoard was sent SIGSEGV\n";
+            ssize_t written = write(file, reason, sizeof reason - 1);
+            (void)written;
+            close(file);
+        }
+        raise(SIGKILL);
+    }
+    raise(signal_number);
+}
+
+// SIGTERM or SIGINT in SpringBoard in safe mode: a normal restart, which
+// leaves safe mode, as in ElleKit.
+static void leave_safe_mode(int signal_number, siginfo_t *info, void *context) {
+    (void)info;
+    (void)context;
+    unlink(safe_mode_file);
+    raise(signal_number);
+}
+
+static void catch_signal(int signal_number, void (*handler)(int, siginfo_t *, void *)) {
+    struct sigaction action;
+    memset(&action, 0, sizeof action);
+    action.sa_sigaction = handler;
+    action.sa_flags = SA_SIGINFO | SA_RESETHAND | SA_NODEFER;
+    sigemptyset(&action.sa_mask);
+    sigaction(signal_number, &action, NULL);
+}
+
+// Whether SpringBoard starts without tweaks. springboard is SpringBoard's
+// path and file the safe mode file; in any other process, false, and
+// nothing changes.
+static bool springboard_safe_mode(const char *springboard, const char *file) {
+    if (!file || !is_program(springboard) || strlen(file) >= sizeof safe_mode_file) {
+        return false;
+    }
+    memcpy(safe_mode_file, file, strlen(file) + 1);
+    if (access(safe_mode_file, F_OK) == 0) {
+        catch_signal(SIGTERM, leave_safe_mode);
+        catch_signal(SIGINT, leave_safe_mode);
+#ifndef BURROW_LOADER_TESTING
+        notify_post(SPRINGBOARD_SAFE_MODE_NOTIFICATION);
+#endif
+        os_log(OS_LOG_DEFAULT, "Burrow: SpringBoard is in safe mode; no tweaks loaded");
+        return true;
+    }
+    catch_signal(SIGSEGV, enter_safe_mode);
+    return false;
+}
+
 #ifndef BURROW_LOADER_TESTING
 // out = root followed by path, when it fits.
 static bool join_path(char out[PATH_MAX], const char *root, const char *path) {
@@ -780,7 +889,9 @@ __attribute__((constructor)) static void burrow_loader_start(void) {
     const char *directory = getenv("BURROW_TEST_TWEAK_DIRECTORY");
     const char *settings = getenv("BURROW_TEST_LOADER_SETTINGS");
     const char *old_abi_shim = getenv("BURROW_TEST_OLD_ABI_SHIM");
-    if (turned_off_by_guard(getenv("BURROW_TEST_TWEAKS_OFF")) || !directory || !settings) {
+    if (turned_off_by_guard(getenv("BURROW_TEST_TWEAKS_OFF")) ||
+        springboard_safe_mode(getenv("BURROW_TEST_SPRINGBOARD"), getenv("BURROW_TEST_SAFE_MODE_FILE")) ||
+        !directory || !settings) {
         return;
     }
 #else
@@ -796,7 +907,7 @@ __attribute__((constructor)) static void burrow_loader_start(void) {
         os_log_error(OS_LOG_DEFAULT, "Burrow: the jailbreak root's path is too long; no tweaks loaded");
         return;
     }
-    if (turned_off_by_guard(marker)) {
+    if (turned_off_by_guard(marker) || springboard_safe_mode(SPRINGBOARD_PATH, SPRINGBOARD_SAFE_MODE_FILE)) {
         return;
     }
     // The shim's path is where the old ABI shim's package puts it, as for

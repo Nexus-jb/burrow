@@ -1567,6 +1567,38 @@ static void test_ask_to_quit(NSString *scratch) {
     CHECK(WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM);
 }
 
+// SpringBoard's safe mode, as burrowctl and burrowd's alert see it and
+// leave it: this program, started again to wait, stands in for SpringBoard.
+static void test_springboard_safe_mode(NSString *scratch) {
+    NSString *file = [scratch stringByAppendingPathComponent:@".eksafemode"];
+    CHECK(BurrowSpringBoardSafeMode(file) == nil);
+    CHECK([@"SpringBoard was sent SIGSEGV\n" writeToFile:file atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
+    NSDictionary *state = BurrowSpringBoardSafeMode(file);
+    CHECK([state[@"Reason"] isEqualToString:@"SpringBoard was sent SIGSEGV"]);
+    CHECK([state[@"Date"] isKindOfClass:[NSDate class]] && fabs([state[@"Date"] timeIntervalSinceNow]) < 60);
+    // A file another tool made empty still means safe mode.
+    CHECK([[NSData data] writeToFile:file atomically:YES]);
+    CHECK([BurrowSpringBoardSafeMode(file)[@"Reason"] isEqualToString:@""]);
+
+    NSString *me = NSBundle.mainBundle.executablePath;
+    char *argv[] = { (char *)me.fileSystemRepresentation, (char *)"--wait-for-signal", NULL };
+    pid_t waiter = 0;
+    CHECK(posix_spawn(&waiter, argv[0], NULL, NULL, argv, environ) == 0);
+    if (waiter <= 0) {
+        return;
+    }
+    usleep(100000);
+    NSError *error = nil;
+    CHECK(BurrowLeaveSpringBoardSafeMode(file, me, &error));
+    CHECK(![[NSFileManager defaultManager] fileExistsAtPath:file]);
+    int status = 0;
+    while (waitpid(waiter, &status, 0) < 0 && errno == EINTR) {
+    }
+    CHECK(WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM);
+    // Not in safe mode: nothing to remove, and that is no failure.
+    CHECK(BurrowLeaveSpringBoardSafeMode(file, [scratch stringByAppendingPathComponent:@"none"], &error));
+}
+
 // A thin arm64e library with two classes, laid out as a linker does: the
 // class list in __DATA_CONST, the classes in __DATA, and chained fixups in
 // the given pointer format for both. Each class's isa is an authenticated
@@ -2073,6 +2105,7 @@ int main(int argc, char **argv) {
         test_tweak_filters([dir stringByAppendingPathComponent:@"safemode-fixtures"], scratch);
         test_inspect(scratch);
         test_ask_to_quit(scratch);
+        test_springboard_safe_mode(scratch);
         test_class_signing(scratch);
         test_tweak_injection(scratch);
         test_real_crashes(dir, scratch);

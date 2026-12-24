@@ -219,6 +219,30 @@ keep their tweaks until they start again.
 takes the marker away and starts a new trial. Removing the package takes
 the marker away too.
 
+### SpringBoard's safe mode
+
+Tools that offer a Safe Mode, such as buttons in Control Center, rely on
+ElleKit's safe mode, and Burrow keeps it in SpringBoard:
+
+- SpringBoard sent SIGSEGV by another process, as `killall -SEGV
+  SpringBoard` does, makes ElleKit's file `/var/mobile/.eksafemode` and
+  ends with SIGKILL, as a restart does, so that no crash is reported or
+  counted by Safe Mode or the guard. The loader's handler tells the request
+  from a crash by how the signal came: a real fault, or SIGSEGV that
+  SpringBoard raised itself, ends SpringBoard as it would have, with the
+  same crash report, and makes no file.
+- While the file is there, the loader loads no tweaks into SpringBoard, and
+  tweaks still load into every other process. The file is ElleKit's own, so
+  tools that make or remove it work with Burrow too.
+- burrowd shows an alert, Safe Mode, with Exit Safe Mode, which removes the
+  file and restarts SpringBoard with its tweaks. So do `burrowctl
+  exit-safe-mode` and a normal restart, SIGTERM or SIGINT, of SpringBoard in
+  safe mode. SIGKILL, which no handler sees, keeps safe mode.
+
+ElleKit also starts safe mode when SpringBoard crashes, and when volume up
+is held as SpringBoard starts. Burrow leaves crashes to Safe Mode, which
+turns off only the tweak it suspects, in the process that crashed.
+
 `burrowctl check` reads the symbols each tweak, and each library it loads,
 imports from the engine's libraries, and looks each one up in Burrow's
 engine.
