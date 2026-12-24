@@ -12,7 +12,8 @@
 //
 // SpringBoard's safe mode, as ElleKit has it (src/loader.c): when a crash
 // report shows SpringBoard was sent SIGSEGV on purpose, as a Safe Mode
-// button does, burrowd makes ElleKit's file and restarts SpringBoard; when
+// button does, and the loader's handler did not take it, burrowd makes
+// ElleKit's file and restarts SpringBoard; when
 // SpringBoard starts in safe mode, burrowd says so on the screen, with Exit
 // Safe Mode, as ElleKit's own alert does.
 
@@ -157,12 +158,18 @@ int main(void) {
                     [service resetGuard];
                     [service resetEngineGuard];
                 }
-                // A Safe Mode button or killall -SEGV SpringBoard: SpringBoard
-                // came back from the signal with its tweaks before the report
-                // was written, so it starts again, in safe mode.
+                // A Safe Mode button or killall -SEGV SpringBoard that the
+                // loader's handler missed: SpringBoard came back from the
+                // signal with its tweaks before the report was written, so
+                // it starts again, in safe mode. When the file is there, the
+                // handler made it and SpringBoard is in safe mode already.
                 NSString *why = service.springBoardSafeModeRequest;
                 if (why) {
                     [service resetSpringBoardSafeModeRequest];
+                }
+                if (why && BurrowSpringBoardSafeMode(BurrowSpringBoardSafeModePath)) {
+                    os_log(OS_LOG_DEFAULT, "burrowd: %{public}@; SpringBoard is in safe mode already", why);
+                } else if (why) {
                     NSError *error = nil;
                     if (BurrowEnterSpringBoardSafeMode(BurrowSpringBoardSafeModePath, BurrowSpringBoardPath, why,
                                                        &error)) {

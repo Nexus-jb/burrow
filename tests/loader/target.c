@@ -14,11 +14,15 @@
 // where it is: on iOS 18.1.1 with RootHide, none from /tmp, where the tests
 // build their stand-in roots.
 //
-// With BURROW_TEST_THEN=wait, for the tests of SpringBoard's safe mode, it
-// waits for a signal after it prints.
+// For the tests of SpringBoard's safe mode, BURROW_TEST_THEN says what it
+// does after it prints: wait waits for a signal, kill-itself sends itself
+// SIGSEGV with kill(), as a Safe Mode button does, raise-itself with
+// raise(), and fault reads from an address that is not mapped.
 
 #include <dlfcn.h>
 #include <objc/runtime.h>
+#include <signal.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -66,10 +70,18 @@ int main(int argc, char **argv) {
     printf("%s\n", loaded);
     fflush(stdout);
     const char *then = getenv("BURROW_TEST_THEN");
+    if (then && strcmp(then, "kill-itself") == 0) {
+        kill(getpid(), SIGSEGV);
+    } else if (then && strcmp(then, "raise-itself") == 0) {
+        raise(SIGSEGV);
+    } else if (then && strcmp(then, "fault") == 0) {
+        volatile int *nowhere = (volatile int *)(uintptr_t)16;
+        return *nowhere;
+    }
     if (then && strcmp(then, "wait") == 0) {
         for (;;) {
             pause();
         }
     }
-    return 0;
+    return then && strcmp(then, "kill-itself") == 0 ? 3 : 0;
 }

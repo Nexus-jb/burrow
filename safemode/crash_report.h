@@ -77,6 +77,9 @@ NS_ASSUME_NONNULL_BEGIN
 // a Safe Mode button in Control Center does (it runs inside SpringBoard).
 // ElleKit's request for its safe mode, not a crash (src/loader.c).
 @property (nonatomic, readonly) BOOL isSpringBoardSafeModeRequest;
+// Ended by a signal burrowd sent, as when it restarts SpringBoard for the
+// guard or for safe mode: not a crash.
+@property (nonatomic, readonly) BOOL isEndedByBurrowd;
 // What the system said, such as "Process detected doing insecure drawing
 // while in secure mode": the explanation in the first termination reason,
 // or that reason itself.

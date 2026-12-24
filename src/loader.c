@@ -22,10 +22,13 @@
 // In SpringBoard it also keeps ElleKit's safe mode, which tools such as
 // Safe Mode buttons in Control Center rely on: while ElleKit's file
 // /var/mobile/.eksafemode is there, SpringBoard starts without tweaks.
-// burrowd makes the file when SpringBoard was sent SIGSEGV by another
-// process, as `killall -SEGV SpringBoard` does: the kernel tells a handler
-// in SpringBoard nothing of who sent it, but the crash report names the
-// sender. A normal restart (SIGTERM or SIGINT) of SpringBoard in safe mode
+// SIGSEGV sent to SpringBoard on purpose asks for it, as a Safe Mode button
+// does with kill() from inside SpringBoard and `killall -SEGV SpringBoard`
+// from outside: the loader's handler makes the file and SpringBoard exits,
+// so that it starts again once, in safe mode. A fault, and raise() after
+// one, end SpringBoard as before. When the handler misses a request, such
+// as when a tweak replaced it, burrowd makes the file from the crash
+// report. A normal restart (SIGTERM or SIGINT) of SpringBoard in safe mode
 // removes the file, as do burrowd's alert and burrowctl exit-safe-mode.
 
 #include <CoreFoundation/CoreFoundation.h>
@@ -48,6 +51,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/ucontext.h>
 #include <unistd.h>
 #ifndef BURROW_LOADER_TESTING
 #include <notify.h>
@@ -782,6 +786,80 @@ static bool safe_mode_requested(void) {
 // ready before they run.
 static char safe_mode_file[PATH_MAX];
 
+// What SIGSEGV did before the loader's handler, to give a fault back to.
+static struct sigaction before_request;
+
+// XNU's numbers for kill() and pthread_kill() (bsd/kern/syscalls.master),
+// which stay in x16 after the system call.
+enum {
+    SYSCALL_KILL = 37,
+    SYSCALL_PTHREAD_KILL = 328,
+    // The exception class of svc in ESR: the last time the thread entered
+    // the kernel, it made a system call.
+    EXCEPTION_CLASS_SVC64 = 0x15,
+};
+
+static void write_reason(const char *reason) {
+    int fd = open(safe_mode_file, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    if (fd >= 0) {
+        size_t length = strlen(reason);
+        while (length > 0) {
+            ssize_t written = write(fd, reason, length);
+            if (written <= 0) {
+                break;
+            }
+            reason += written;
+            length -= (size_t)written;
+        }
+        close(fd);
+    }
+}
+
+// SIGSEGV in SpringBoard. A fault stops the thread at the instruction that
+// faulted, and the exception state names the fault (a data or instruction
+// abort, or a pointer authentication failure). A signal that was sent
+// arrives as the thread leaves the kernel, and when it had entered the
+// kernel with a system call, as a thread waiting for events or calling
+// kill() has, the exception state says svc. So svc there means the signal
+// was sent, never a fault. kill() is a Safe Mode button inside SpringBoard,
+// pthread_kill() is raise(), as a crash reporter uses after it caught a
+// fault, and anything else came from another process. A signal sent while
+// the thread ran its own code has an older exception state and is taken
+// for a fault: returning from the handler then ignores it.
+static void safe_mode_request(int signal_number, siginfo_t *info, void *context) {
+    (void)info;
+    sigaction(SIGSEGV, &before_request, NULL);
+#if defined(__arm64__)
+    const ucontext_t *state = context;
+    uint32_t exception_class = state && state->uc_mcontext ? (state->uc_mcontext->__es.__esr >> 26) & 0x3f : 0;
+    if (exception_class == EXCEPTION_CLASS_SVC64) {
+        uint64_t call = state->uc_mcontext->__ss.__x[16];
+        if (call == SYSCALL_PTHREAD_KILL) {
+            // Blocked until the handler returns, then as it was.
+            raise(signal_number);
+            return;
+        }
+        write_reason(call == SYSCALL_KILL
+                         ? "SpringBoard sent itself SIGSEGV, as a Safe Mode button in Control Center does\n"
+                         : "SpringBoard was sent SIGSEGV by another process\n");
+        _exit(0);
+    }
+#else
+    (void)context;
+#endif
+    // A fault: the instruction runs again and faults as before.
+    (void)signal_number;
+}
+
+static void catch_safe_mode_requests(void) {
+    struct sigaction action;
+    memset(&action, 0, sizeof action);
+    action.sa_sigaction = safe_mode_request;
+    action.sa_flags = SA_SIGINFO;
+    sigemptyset(&action.sa_mask);
+    sigaction(SIGSEGV, &action, &before_request);
+}
+
 // Whether this process is the program at path. The names are compared
 // first, so that in every other process the paths are not resolved.
 static bool is_program(const char *path) {
@@ -817,15 +895,19 @@ static void catch_signal(int signal_number, void (*handler)(int, siginfo_t *, vo
 }
 
 // Whether SpringBoard starts without tweaks: in SpringBoard, at springboard,
-// while the safe mode file is there. In any other process, false, and
-// nothing changes.
+// while the safe mode file is there. SpringBoard also takes requests for it
+// from then on. In any other process, false, and nothing changes.
 static bool springboard_safe_mode(const char *springboard, const char *file) {
     // SpringBoard first: other processes, such as sandboxed apps, never
     // look for the file.
-    if (!file || strlen(file) >= sizeof safe_mode_file || !is_program(springboard) || access(file, F_OK) != 0) {
+    if (!file || strlen(file) >= sizeof safe_mode_file || !is_program(springboard)) {
         return false;
     }
     memcpy(safe_mode_file, file, strlen(file) + 1);
+    catch_safe_mode_requests();
+    if (access(file, F_OK) != 0) {
+        return false;
+    }
     catch_signal(SIGTERM, leave_safe_mode);
     catch_signal(SIGINT, leave_safe_mode);
 #ifndef BURROW_LOADER_TESTING

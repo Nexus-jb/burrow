@@ -225,20 +225,30 @@ Tools that offer a Safe Mode, such as buttons in Control Center, rely on
 ElleKit's safe mode, and Burrow keeps it in SpringBoard:
 
 - SpringBoard sent SIGSEGV on purpose is a request for safe mode, not a
-  crash: by another process, as `killall -SEGV SpringBoard` does, or by
-  SpringBoard itself with `kill()`, as a Safe Mode button in Control
-  Center does, since Control Center's modules run inside SpringBoard. The
-  kernel tells a handler in SpringBoard nothing of who sent a SIGSEGV, but
-  the crash report does: EXC_CRASH (SIGSEGV), with the sender in its
-  termination (`byProc`, `byPid`) and, when SpringBoard sent it, `__kill`
-  on top of the crashed thread. So burrowd reads the request from the
-  report, neither logs it nor counts it for Safe Mode or the guard, makes
-  ElleKit's file `/var/mobile/.eksafemode` with who sent it, and ends
-  SpringBoard with SIGKILL: it came back from the signal with its tweaks
-  before the report was written. A real fault is EXC_BAD_ACCESS, and a
-  crash reporter that catches a fault and raises the signal again does so
-  from a signal handler, `_sigtramp` on the stack, with `raise()`; both
-  stay crashes.
+  crash: by SpringBoard itself with `kill()`, as a Safe Mode button in
+  Control Center does, since Control Center's modules run inside
+  SpringBoard, or by another process, as `killall -SEGV SpringBoard` does.
+  The loader's SIGSEGV handler in SpringBoard takes it: it makes ElleKit's
+  file `/var/mobile/.eksafemode`, saying who sent the signal, and
+  SpringBoard exits, so that it starts again once, in safe mode, and no
+  crash report is written. The kernel says nothing of who sent a SIGSEGV,
+  so the handler goes by where the thread stopped: a fault names itself in
+  the exception state (a data or instruction abort, or a pointer
+  authentication failure), and a signal that arrives as a system call
+  returns says svc there, with the call's number in x16: kill() is a Safe
+  Mode button, pthread_kill() is raise(), as a crash reporter uses after it
+  caught a fault, and any other call means another process sent it. A
+  fault and raise() go back to what SIGSEGV did before, and end
+  SpringBoard as without Burrow. A request that arrives while the thread
+  runs its own code looks like a fault and is ignored.
+- When a tweak replaced the handler, burrowd takes the request from the
+  crash report: EXC_CRASH (SIGSEGV), with the sender in its termination
+  (`byProc`, `byPid`) and, when SpringBoard sent it, `__kill` on top of the
+  crashed thread and no `_sigtramp` beneath. It neither logs it nor counts
+  it for Safe Mode or the guard, makes the file and ends SpringBoard with
+  SIGKILL, since it came back from the signal with its tweaks before the
+  report was written: SpringBoard restarts twice then. A report of
+  SpringBoard ended by burrowd itself is no crash either.
 - While the file is there, the loader loads no tweaks into SpringBoard, and
   tweaks still load into every other process. The file is ElleKit's own, so
   tools that make or remove it work with Burrow too.

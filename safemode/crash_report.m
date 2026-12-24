@@ -316,6 +316,10 @@ static NSUUID *uuid_value(NSDictionary *dictionary, NSString *key) {
     return springBoard && sent && (another || (itself && [self killedItself]));
 }
 
+- (BOOL)isEndedByBurrowd {
+    return [self.terminationNamespace isEqualToString:@"SIGNAL"] && [self.terminatingProcess isEqualToString:@"burrowd"];
+}
+
 // The crashed thread called kill() itself, with no signal handler beneath:
 // a crash reporter that catches a fault and raises the signal again runs in
 // a handler, so _sigtramp is on its stack, and raise() is pthread_kill.

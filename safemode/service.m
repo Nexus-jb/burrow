@@ -260,6 +260,9 @@ static BOOL from_burrows_tests(BurrowCrashReport *report) {
             if (from_burrows_tests(report)) {
                 continue;
             }
+            if (report.isEndedByBurrowd) {
+                continue;
+            }
             if (report.isSpringBoardSafeModeRequest) {
                 if (fresh) {
                     NSString *sender = report.terminatingProcess.length ? report.terminatingProcess : @"another process";

@@ -1281,6 +1281,27 @@ static void test_springboard_safe_mode_request(NSString *fixtures, NSString *dpk
           0);
     [service resetSpringBoardSafeModeRequest];
     CHECK(service.springBoardSafeModeRequest == nil);
+    // burrowd's own restart of SpringBoard is no crash either.
+    BurrowCrashReport *restart = variant(fixtures, @"springboard-safe-mode.ips", @{
+        @"\"byProc\": \"killall\"" : @"\"byProc\": \"burrowd\"",
+        @"\"signal\": \"SIGSEGV\"" : @"\"signal\": \"SIGKILL\"",
+    });
+    CHECK(restart.isEndedByBurrowd && !restart.isSpringBoardSafeModeRequest);
+    CHECK(!request.isEndedByBurrowd && !fixture(fixtures, @"guard-springboard-1.ips").isEndedByBurrowd);
+    NSString *restartText = [[NSString stringWithContentsOfFile:[fixtures stringByAppendingPathComponent:@"springboard-safe-mode.ips"]
+                                                       encoding:NSUTF8StringEncoding
+                                                          error:NULL]
+        stringByReplacingOccurrencesOfString:@"\"byProc\": \"killall\""
+                                  withString:@"\"byProc\": \"burrowd\""];
+    restartText = [restartText stringByReplacingOccurrencesOfString:@"\"signal\": \"SIGSEGV\""
+                                                         withString:@"\"signal\": \"SIGKILL\""];
+    NSString *restartCopy = [reports stringByAppendingPathComponent:@"restart.ips"];
+    [restartText writeToFile:restartCopy atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+    [service scan];
+    CHECK(service.springBoardSafeModeRequest == nil);
+    CHECK([service.statistics[@"Crashes"] integerValue] == 0);
+    CHECK(service.guardReason == nil);
+
     // A press of a Safe Mode button in the trial is no second SpringBoard
     // crash.
     add(@"request-2.ips", [NSDate date], @"springboard-safe-mode-itself.ips");
