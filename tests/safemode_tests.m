@@ -924,6 +924,17 @@ static void test_crash_json(NSString *fixtures, NSString *dpkg, NSString *scratc
     CHECK([first[@"process"] isEqualToString:segv[BurrowCrashLogProcess]]);
     CHECK([first[@"bundleIdentifier"] isEqualToString:@"com.apple.springboard"]);
     CHECK([first[@"incident"] isEqualToString:segv[BurrowCrashLogIncident]]);
+    // The kept copy, by its file name, which burrowctl report writes out
+    // whole; a name the log does not hold, or a path, gives nothing.
+    CHECK([first[@"report"] isEqualToString:segv[BurrowCrashLogReport]]);
+    NSString *kept = [log pathOfReportNamed:first[@"report"]];
+    CHECK([[NSData dataWithContentsOfFile:kept]
+        isEqual:[NSData dataWithContentsOfFile:[fixtures stringByAppendingPathComponent:@"segv.ips"]]]);
+    CHECK([log pathOfReportNamed:@"none.ips"] == nil);
+    CHECK([log pathOfReportNamed:@""] == nil);
+    CHECK([log pathOfReportNamed:[@"../reports/" stringByAppendingString:first[@"report"]]] == nil);
+    CHECK([log pathOfReportNamed:@"../crashes.plist"] == nil);
+    CHECK([log pathOfReportNamed:@".."] == nil);
     CHECK([first[@"tweaks"] isEqual:(@[ @"Bar", @"Foo" ])]);
     CHECK([first[@"packages"][@"Foo"] isEqual:(@{ @"package" : @"com.example.foo", @"name" : @"Foo", @"version" : @"1.2" })]);
     CHECK([first[@"system"] isEqualToString:@"iPhone OS 16.3.1 (20D67)"]);
