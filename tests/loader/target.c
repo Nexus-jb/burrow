@@ -14,6 +14,8 @@
 // where it is: on iOS 18.1.1 with RootHide, none from /tmp, where the tests
 // build their stand-in roots.
 //
+// It closes the loader once it has run, as Dopamine's systemhook does.
+//
 // For the tests of SpringBoard's safe mode, BURROW_TEST_THEN says what it
 // does after it prints: wait waits for a signal, kill-itself sends itself
 // SIGSEGV with kill(), as a Safe Mode button does, raise-itself with
@@ -62,11 +64,15 @@ int main(int argc, char **argv) {
             setenv(name, equals + 1, 1);
         }
     }
-    if (!dlopen(argv[1], RTLD_NOW)) {
+    void *handle = dlopen(argv[1], RTLD_NOW);
+    if (!handle) {
         const char *error = dlerror();
         fprintf(stderr, "%s\n", error);
         return error && strstr(error, "sandbox blocked mmap") ? 77 : 4;
     }
+    // As Dopamine's systemhook does: the loader has run, and nothing keeps
+    // it loaded but itself.
+    dlclose(handle);
     printf("%s\n", loaded);
     fflush(stdout);
     const char *then = getenv("BURROW_TEST_THEN");

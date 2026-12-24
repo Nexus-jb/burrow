@@ -240,7 +240,12 @@ ElleKit's safe mode, and Burrow keeps it in SpringBoard:
   caught a fault, and any other call means another process sent it. A
   fault and raise() go back to what SIGSEGV did before, and end
   SpringBoard as without Burrow. A request that arrives while the thread
-  runs its own code looks like a fault and is ignored.
+  runs its own code looks like a fault and is ignored. Dopamine's
+  systemhook closes the loader as soon as it has run, and dyld then
+  unloads it, so in SpringBoard the loader keeps itself loaded before it
+  catches a signal; a handler left in an unloaded loader would crash
+  SpringBoard outside any image. When it cannot stay loaded, it catches
+  nothing.
 - When a tweak replaced the handler, burrowd takes the request from the
   crash report: EXC_CRASH (SIGSEGV), with the sender in its termination
   (`byProc`, `byPid`) and, when SpringBoard sent it, `__kill` on top of the

@@ -851,6 +851,19 @@ static void safe_mode_request(int signal_number, siginfo_t *info, void *context)
     (void)signal_number;
 }
 
+// The jailbreak may close the loader as soon as it has run, as Dopamine's
+// systemhook does, and dyld then unloads it: a signal handler of its own
+// would then point at nothing, and the signal would crash SpringBoard
+// outside any image. So before it catches a signal, the loader keeps itself
+// loaded for good.
+static bool keep_loaded(void) {
+    Dl_info info;
+    if (!dladdr((const void *)burrow_code_address((const void *)keep_loaded), &info) || !info.dli_fname) {
+        return false;
+    }
+    return dlopen(info.dli_fname, RTLD_NOW | RTLD_NOLOAD | RTLD_NODELETE) != NULL;
+}
+
 static void catch_safe_mode_requests(void) {
     struct sigaction action;
     memset(&action, 0, sizeof action);
@@ -904,12 +917,21 @@ static bool springboard_safe_mode(const char *springboard, const char *file) {
         return false;
     }
     memcpy(safe_mode_file, file, strlen(file) + 1);
-    catch_safe_mode_requests();
+    // Without its handlers, burrowd's report path and its alert still
+    // enter and leave safe mode.
+    bool kept = keep_loaded();
+    if (kept) {
+        catch_safe_mode_requests();
+    } else {
+        os_log_error(OS_LOG_DEFAULT, "Burrow: cannot keep the loader loaded; SpringBoard's signals are left alone");
+    }
     if (access(file, F_OK) != 0) {
         return false;
     }
-    catch_signal(SIGTERM, leave_safe_mode);
-    catch_signal(SIGINT, leave_safe_mode);
+    if (kept) {
+        catch_signal(SIGTERM, leave_safe_mode);
+        catch_signal(SIGINT, leave_safe_mode);
+    }
 #ifndef BURROW_LOADER_TESTING
     notify_post(SPRINGBOARD_SAFE_MODE_NOTIFICATION);
 #endif
