@@ -225,12 +225,16 @@ Tools that offer a Safe Mode, such as buttons in Control Center, rely on
 ElleKit's safe mode, and Burrow keeps it in SpringBoard:
 
 - SpringBoard sent SIGSEGV by another process, as `killall -SEGV
-  SpringBoard` does, makes ElleKit's file `/var/mobile/.eksafemode` and
-  ends with SIGKILL, as a restart does, so that no crash is reported or
-  counted by Safe Mode or the guard. The loader's handler tells the request
-  from a crash by how the signal came: a real fault, or SIGSEGV that
-  SpringBoard raised itself, ends SpringBoard as it would have, with the
-  same crash report, and makes no file.
+  SpringBoard` does, is a request for safe mode, not a crash. The kernel
+  tells a handler in SpringBoard nothing of who sent a SIGSEGV, but the
+  crash report does: EXC_CRASH (SIGSEGV), with the sender in its
+  termination (`byProc`, `byPid`). So burrowd reads the request from the
+  report, neither logs it nor counts it for Safe Mode or the guard, makes
+  ElleKit's file `/var/mobile/.eksafemode` with the sender's name, and
+  ends SpringBoard with SIGKILL: it came back from the signal with its
+  tweaks before the report was written. A real fault is EXC_BAD_ACCESS,
+  and SIGSEGV that SpringBoard raised itself names SpringBoard; both stay
+  crashes.
 - While the file is there, the loader loads no tweaks into SpringBoard, and
   tweaks still load into every other process. The file is ElleKit's own, so
   tools that make or remove it work with Burrow too.

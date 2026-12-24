@@ -80,6 +80,9 @@ static NSUUID *uuid_value(NSDictionary *dictionary, NSString *key) {
 @property (nonatomic, readwrite, copy, nullable) NSString *terminationNamespace;
 @property (nonatomic, readwrite, nullable) NSNumber *terminationCode;
 @property (nonatomic, readwrite, copy, nullable) NSString *terminationReason;
+@property (nonatomic, readwrite, copy, nullable) NSString *terminatingProcess;
+@property (nonatomic, readwrite, nullable) NSNumber *terminatingPID;
+@property (nonatomic, readwrite, nullable) NSNumber *pid;
 @property (nonatomic, readwrite, copy, nullable) NSString *exceptionSubtype;
 @property (nonatomic, readwrite) BOOL isPointerAuthenticationFailure;
 @property (nonatomic, readwrite, copy, nullable) NSString *uncaughtExceptionName;
@@ -154,6 +157,7 @@ static NSUUID *uuid_value(NSDictionary *dictionary, NSString *key) {
         report.processName = process;
     }
     report.processPath = string_value(body, @"procPath");
+    report.pid = number_value(body, @"pid");
     report.deviceModel = string_value(body, @"modelCode");
     NSString *identifier = string_value(typed(body[@"bundleInfo"], [NSDictionary class]), @"CFBundleIdentifier");
     if (identifier.length) {
@@ -181,6 +185,8 @@ static NSUUID *uuid_value(NSDictionary *dictionary, NSString *key) {
     NSDictionary *termination = typed(body[@"termination"], [NSDictionary class]);
     report.terminationNamespace = string_value(termination, @"namespace");
     report.terminationCode = number_value(termination, @"code");
+    report.terminatingProcess = string_value(termination, @"byProc");
+    report.terminatingPID = number_value(termination, @"byPid");
     // Stackshots call the reasons details.
     NSArray *reasons = typed(termination[@"reasons"], [NSArray class]) ?: typed(termination[@"details"], [NSArray class]);
     report.terminationReason = typed(reasons.firstObject, [NSString class]);
@@ -295,6 +301,21 @@ static NSUUID *uuid_value(NSDictionary *dictionary, NSString *key) {
     return self.isCrash && !self.isWatchdogKill && [self.signalName isEqualToString:@"SIGKILL"] &&
            ([self.terminationNamespace isEqualToString:@"FRONTBOARD"] ||
             [self.terminationNamespace isEqualToString:@"RUNNINGBOARD"]);
+}
+
+- (BOOL)isSpringBoardSafeModeRequest {
+    BOOL springBoard = [self.bundleIdentifier isEqualToString:@"com.apple.springboard"] ||
+                       [self.processName isEqualToString:@"SpringBoard"];
+    // EXC_CRASH: the signal was sent or raised, not a fault, which is
+    // EXC_BAD_ACCESS.
+    BOOL sent = [self.exceptionType isEqualToString:@"EXC_CRASH"] && [self.signalName isEqualToString:@"SIGSEGV"] &&
+                [self.terminationNamespace isEqualToString:@"SIGNAL"];
+    // By another process: one that raises the signal itself, as a crash
+    // reporter does after a fault, names itself.
+    BOOL another = self.terminatingPID ? !self.pid || ![self.terminatingPID isEqualToNumber:self.pid]
+                                       : self.terminatingProcess.length &&
+                                             ![self.terminatingProcess isEqualToString:self.processName];
+    return springBoard && sent && another;
 }
 
 // "<RBSTerminateContext| domain:10 code:0x2BAD45EC explanation:Process

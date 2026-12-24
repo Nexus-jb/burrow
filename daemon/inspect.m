@@ -200,6 +200,20 @@ NSDictionary *BurrowSpringBoardSafeMode(NSString *path) {
     return date ? @{ @"Date" : date, @"Reason" : reason } : @{ @"Reason" : reason };
 }
 
+BOOL BurrowEnterSpringBoardSafeMode(NSString *path, NSString *springBoard, NSString *reason, NSError **error) {
+    NSString *text = [reason stringByAppendingString:@"\n"];
+    if (![text writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:error]) {
+        return NO;
+    }
+    // The mobile user's, as when SpringBoard makes it with ElleKit. Only
+    // root may change it; for anyone else it stays theirs.
+    if (geteuid() == 0) {
+        chown(path.fileSystemRepresentation, 501, 501);
+    }
+    BurrowSignalProcesses(springBoard, [NSDate date], SIGKILL);
+    return YES;
+}
+
 BOOL BurrowLeaveSpringBoardSafeMode(NSString *path, NSString *springBoard, NSError **error) {
     if (unlink(path.fileSystemRepresentation) != 0 && errno != ENOENT) {
         if (error) {
@@ -212,6 +226,10 @@ BOOL BurrowLeaveSpringBoardSafeMode(NSString *path, NSString *springBoard, NSErr
 }
 
 NSArray<NSNumber *> *BurrowAskToQuit(NSString *path, NSDate *startedBefore) {
+    return BurrowSignalProcesses(path, startedBefore, SIGTERM);
+}
+
+NSArray<NSNumber *> *BurrowSignalProcesses(NSString *path, NSDate *startedBefore, int signalNumber) {
     NSMutableArray<NSNumber *> *asked = [NSMutableArray array];
     char wanted[PATH_MAX];
     if (!realpath(path.fileSystemRepresentation, wanted)) {
@@ -231,7 +249,7 @@ NSArray<NSNumber *> *BurrowAskToQuit(NSString *path, NSDate *startedBefore) {
         if (!start || [start compare:startedBefore] != NSOrderedAscending) {
             continue;
         }
-        if (kill(pid, SIGTERM) == 0) {
+        if (kill(pid, signalNumber) == 0) {
             [asked addObject:number];
         }
     }

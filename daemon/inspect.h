@@ -23,6 +23,8 @@ NSDate *_Nullable BurrowProcessStartDate(pid_t pid);
 // started before the date to quit, with SIGTERM as killall does. This
 // process is never asked. Returns the IDs of the processes asked.
 NSArray<NSNumber *> *BurrowAskToQuit(NSString *path, NSDate *startedBefore);
+// The same with another signal, such as SIGKILL.
+NSArray<NSNumber *> *BurrowSignalProcesses(NSString *path, NSDate *startedBefore, int signalNumber);
 
 // SpringBoard, which launchd starts again whenever it quits.
 extern NSString *const BurrowSpringBoardPath;
@@ -36,6 +38,12 @@ extern NSString *const BurrowSpringBoardSafeModePath;
 // file's text, which may be empty), or nil when the file at path is not
 // there.
 NSDictionary *_Nullable BurrowSpringBoardSafeMode(NSString *path);
+
+// Puts SpringBoard in safe mode: writes the reason to the file at path, for
+// the mobile user, as ElleKit does, and ends the program at springBoard with
+// SIGKILL, which no handler sees, so that launchd starts it again without
+// tweaks. NO, with the reason, when the file cannot be written.
+BOOL BurrowEnterSpringBoardSafeMode(NSString *path, NSString *springBoard, NSString *reason, NSError **error);
 
 // Leaves SpringBoard's safe mode: removes the file at path and asks the
 // program at springBoard to quit, so that launchd starts it again with its

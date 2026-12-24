@@ -376,11 +376,10 @@ static void test_springboard_safe_mode(const char *loader, const char *plain, co
     setenv("BURROW_TEST_SAFE_MODE_FILE", file, 1);
     unlink(file);
 
-    // Without the file, SpringBoard loads its tweaks.
+    // Without the file, SpringBoard loads its tweaks, and the loader leaves
+    // its signals alone: SIGSEGV from outside ends it as before, and makes
+    // no file (burrowd makes it, from the crash report).
     expect("SpringBoard, no safe mode", "loader-target", plain, loader, PLAIN_ALL);
-
-    // SIGSEGV sent by another process asks for safe mode: SpringBoard makes
-    // the file and ends with SIGKILL, which reports no crash.
     int exited;
     int status = signal_target(plain, loader, "wait", SIGSEGV, output, sizeof output, &exited);
     if (exited == TARGET_CANNOT_MAP) {
@@ -391,12 +390,16 @@ static void test_springboard_safe_mode(const char *loader, const char *plain, co
         return;
     }
     check(strcmp(output, PLAIN_ALL) == 0, "the target did not load its tweaks before the signal");
-    check(status != -1 && WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL,
-          "SIGSEGV from another process did not end SpringBoard with SIGKILL");
-    check(exists(file), "SIGSEGV from another process did not make the safe mode file");
+    check(status != -1 && WIFSIGNALED(status) && WTERMSIG(status) == SIGSEGV && !exists(file),
+          "SIGSEGV did not end SpringBoard as before");
+    status = signal_target(plain, loader, "wait", SIGTERM, output, sizeof output, &exited);
+    check(status != -1 && WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM && !exists(file),
+          "SIGTERM without safe mode did not end SpringBoard as before");
 
     // While the file is there, SpringBoard loads nothing; other processes
     // load as before.
+    FILE *made = fopen(file, "w");
+    check(made && fclose(made) == 0, "cannot make the safe mode file");
     expect("SpringBoard in safe mode", "loader-target", plain, loader, "");
     expect("SpringBoard in safe mode", "LoaderTarget.app", app, loader, APP_ALL);
     check(exists(file), "starting in safe mode removed the file");
@@ -406,37 +409,21 @@ static void test_springboard_safe_mode(const char *loader, const char *plain, co
     check(strcmp(output, "") == 0, "SpringBoard in safe mode loaded tweaks");
     check(status != -1 && WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL && exists(file), "SIGKILL left safe mode");
 
+    // Another process ending does not touch it.
+    status = signal_target(app, loader, "wait", SIGTERM, output, sizeof output, &exited);
+    check(status != -1 && WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM && exists(file),
+          "another process left safe mode");
+
     // A normal restart, SIGTERM or SIGINT, leaves safe mode.
     status = signal_target(plain, loader, "wait", SIGTERM, output, sizeof output, &exited);
     check(status != -1 && WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM, "SIGTERM did not end SpringBoard");
     check(!exists(file), "SIGTERM did not leave safe mode");
     expect("SpringBoard after safe mode", "loader-target", plain, loader, PLAIN_ALL);
-    FILE *made = fopen(file, "w");
+    made = fopen(file, "w");
     check(made && fclose(made) == 0, "cannot make the safe mode file");
     status = signal_target(plain, loader, "wait", SIGINT, output, sizeof output, &exited);
     check(status != -1 && WIFSIGNALED(status) && WTERMSIG(status) == SIGINT, "SIGINT did not end SpringBoard");
     check(!exists(file), "SIGINT did not leave safe mode");
-
-    // SIGTERM without safe mode is only a restart.
-    status = signal_target(plain, loader, "wait", SIGTERM, output, sizeof output, &exited);
-    check(status != -1 && WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM && !exists(file),
-          "SIGTERM without safe mode made the file");
-
-    // A real crash is left as it was: a fault ends the process as a crash
-    // and makes no file, and so does SIGSEGV that the process raised itself.
-    status = signal_target(plain, loader, "fault", 0, output, sizeof output, &exited);
-    check(status != -1 && WIFSIGNALED(status) && (WTERMSIG(status) == SIGSEGV || WTERMSIG(status) == SIGBUS),
-          "a fault did not end SpringBoard as a crash");
-    check(!exists(file), "a fault made the safe mode file");
-    status = signal_target(plain, loader, "raise", 0, output, sizeof output, &exited);
-    check(status != -1 && WIFSIGNALED(status) && WTERMSIG(status) == SIGSEGV,
-          "SIGSEGV raised by SpringBoard did not end it");
-    check(!exists(file), "SIGSEGV raised by SpringBoard made the safe mode file");
-
-    // In any other process, SIGSEGV from outside is only a crash.
-    status = signal_target(app, loader, "wait", SIGSEGV, output, sizeof output, &exited);
-    check(status != -1 && WIFSIGNALED(status) && WTERMSIG(status) == SIGSEGV && !exists(file),
-          "SIGSEGV to another process asked for safe mode");
 
     unlink(file);
     unsetenv("BURROW_TEST_SPRINGBOARD");

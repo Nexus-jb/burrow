@@ -10,9 +10,11 @@
 // tweak off (BurrowTurnTweaksOff) until the user turns them back on, and
 // restarts SpringBoard so it runs without them.
 //
-// SpringBoard's safe mode, as ElleKit has it (src/loader.c): when SpringBoard
-// starts in it, burrowd says so on the screen, with Exit Safe Mode, as
-// ElleKit's own alert does.
+// SpringBoard's safe mode, as ElleKit has it (src/loader.c): when a crash
+// report shows SpringBoard sent SIGSEGV by another process, as a Safe Mode
+// button does, burrowd makes ElleKit's file and restarts SpringBoard; when
+// SpringBoard starts in safe mode, burrowd says so on the screen, with Exit
+// Safe Mode, as ElleKit's own alert does.
 
 #import <Foundation/Foundation.h>
 
@@ -158,6 +160,22 @@ int main(void) {
                     }
                     [service resetGuard];
                     [service resetEngineGuard];
+                }
+                // A Safe Mode button or killall -SEGV SpringBoard: SpringBoard
+                // came back from the signal with its tweaks before the report
+                // was written, so it starts again, in safe mode.
+                NSString *sender = service.springBoardSafeModeRequest;
+                if (sender) {
+                    [service resetSpringBoardSafeModeRequest];
+                    NSError *error = nil;
+                    NSString *why = [NSString stringWithFormat:@"SpringBoard was sent SIGSEGV by %@", sender];
+                    if (BurrowEnterSpringBoardSafeMode(BurrowSpringBoardSafeModePath, BurrowSpringBoardPath, why,
+                                                       &error)) {
+                        os_log(OS_LOG_DEFAULT, "burrowd: %{public}@; SpringBoard restarts in safe mode", why);
+                    } else {
+                        os_log_error(OS_LOG_DEFAULT, "burrowd: cannot start SpringBoard's safe mode: %{public}@",
+                                     error.localizedDescription);
+                    }
                 }
                 if (logged) {
                     os_log(OS_LOG_DEFAULT, "burrowd: logged %lu crashes", (unsigned long)logged);

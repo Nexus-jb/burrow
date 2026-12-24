@@ -189,6 +189,10 @@ static BOOL from_burrows_tests(BurrowCrashReport *report) {
     return NO;
 }
 
+- (void)resetSpringBoardSafeModeRequest {
+    _springBoardSafeModeRequest = nil;
+}
+
 - (NSUInteger)scan {
     NSFileManager *files = [NSFileManager defaultManager];
     // Read the tweaks again each time: they change as packages come and go.
@@ -254,6 +258,13 @@ static BOOL from_burrows_tests(BurrowCrashReport *report) {
             [_seen addObject:path];
             _reports++;
             if (from_burrows_tests(report)) {
+                continue;
+            }
+            if (report.isSpringBoardSafeModeRequest) {
+                if (fresh) {
+                    _springBoardSafeModeRequest =
+                        report.terminatingProcess.length ? report.terminatingProcess : @"another process";
+                }
                 continue;
             }
             // Hangs while Burrow's loader opened a tweak are handled as

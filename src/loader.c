@@ -20,13 +20,13 @@
 // or as it first uses a constant string (objc_signing.h).
 //
 // In SpringBoard it also keeps ElleKit's safe mode, which tools such as
-// Safe Mode buttons in Control Center rely on: SpringBoard sent SIGSEGV by
-// another process, as `killall -SEGV SpringBoard` does, makes ElleKit's
-// file /var/mobile/.eksafemode and restarts, and while that file is there
-// SpringBoard starts without tweaks. A normal restart (SIGTERM or SIGINT) of SpringBoard
-// in safe mode removes the file, as do burrowd's alert and burrowctl
-// exit-safe-mode. A real crash is left alone, so that its report, and Safe
-// Mode's suspect, stay as they were.
+// Safe Mode buttons in Control Center rely on: while ElleKit's file
+// /var/mobile/.eksafemode is there, SpringBoard starts without tweaks.
+// burrowd makes the file when SpringBoard was sent SIGSEGV by another
+// process, as `killall -SEGV SpringBoard` does: the kernel tells a handler
+// in SpringBoard nothing of who sent it, but the crash report names the
+// sender. A normal restart (SIGTERM or SIGINT) of SpringBoard in safe mode
+// removes the file, as do burrowd's alert and burrowctl exit-safe-mode.
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <dirent.h>
@@ -798,32 +798,6 @@ static bool is_program(const char *path) {
     return realpath(executable, resolved) && realpath(path, wanted) && strcmp(resolved, wanted) == 0;
 }
 
-// SIGSEGV in SpringBoard. SA_RESETHAND has put back the default action.
-// Sent by another process, it asks for safe mode: the handler makes the file
-// and ends SpringBoard with SIGKILL, as a restart does, so that no crash is
-// reported or counted, and launchd starts SpringBoard again, without
-// tweaks. Anything else is a crash and ends the process as it would have:
-// after a real fault the handler returns, the faulting code runs again and
-// the crash report is the same; SIGSEGV that SpringBoard raised itself is
-// raised again.
-static void enter_safe_mode(int signal_number, siginfo_t *info, void *context) {
-    (void)context;
-    if (info && (info->si_code == SEGV_MAPERR || info->si_code == SEGV_ACCERR)) {
-        return;
-    }
-    if (info && info->si_code == SI_USER && info->si_pid != getpid()) {
-        int file = open(safe_mode_file, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
-        if (file >= 0) {
-            static const char reason[] = "SpringBoard was sent SIGSEGV\n";
-            ssize_t written = write(file, reason, sizeof reason - 1);
-            (void)written;
-            close(file);
-        }
-        kill(getpid(), SIGKILL);
-    }
-    raise(signal_number);
-}
-
 // SIGTERM or SIGINT in SpringBoard in safe mode: a normal restart, which
 // leaves safe mode, as in ElleKit.
 static void leave_safe_mode(int signal_number, siginfo_t *info, void *context) {
@@ -842,25 +816,23 @@ static void catch_signal(int signal_number, void (*handler)(int, siginfo_t *, vo
     sigaction(signal_number, &action, NULL);
 }
 
-// Whether SpringBoard starts without tweaks. springboard is SpringBoard's
-// path and file the safe mode file; in any other process, false, and
+// Whether SpringBoard starts without tweaks: in SpringBoard, at springboard,
+// while the safe mode file is there. In any other process, false, and
 // nothing changes.
 static bool springboard_safe_mode(const char *springboard, const char *file) {
-    if (!file || !is_program(springboard) || strlen(file) >= sizeof safe_mode_file) {
+    // SpringBoard first: other processes, such as sandboxed apps, never
+    // look for the file.
+    if (!file || strlen(file) >= sizeof safe_mode_file || !is_program(springboard) || access(file, F_OK) != 0) {
         return false;
     }
     memcpy(safe_mode_file, file, strlen(file) + 1);
-    if (access(safe_mode_file, F_OK) == 0) {
-        catch_signal(SIGTERM, leave_safe_mode);
-        catch_signal(SIGINT, leave_safe_mode);
+    catch_signal(SIGTERM, leave_safe_mode);
+    catch_signal(SIGINT, leave_safe_mode);
 #ifndef BURROW_LOADER_TESTING
-        notify_post(SPRINGBOARD_SAFE_MODE_NOTIFICATION);
+    notify_post(SPRINGBOARD_SAFE_MODE_NOTIFICATION);
 #endif
-        os_log(OS_LOG_DEFAULT, "Burrow: SpringBoard is in safe mode; no tweaks loaded");
-        return true;
-    }
-    catch_signal(SIGSEGV, enter_safe_mode);
-    return false;
+    os_log(OS_LOG_DEFAULT, "Burrow: SpringBoard is in safe mode; no tweaks loaded");
+    return true;
 }
 
 #ifndef BURROW_LOADER_TESTING

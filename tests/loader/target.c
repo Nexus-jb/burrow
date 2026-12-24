@@ -14,13 +14,11 @@
 // where it is: on iOS 18.1.1 with RootHide, none from /tmp, where the tests
 // build their stand-in roots.
 //
-// BURROW_TEST_THEN, for the tests of SpringBoard's safe mode, says what it
-// does after it prints: wait (for a signal), fault (read address 0) or
-// raise (SIGSEGV).
+// With BURROW_TEST_THEN=wait, for the tests of SpringBoard's safe mode, it
+// waits for a signal after it prints.
 
 #include <dlfcn.h>
 #include <objc/runtime.h>
-#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -72,12 +70,6 @@ int main(int argc, char **argv) {
         for (;;) {
             pause();
         }
-    } else if (then && strcmp(then, "fault") == 0) {
-        volatile int *nothing = NULL;
-        return *nothing;
-    } else if (then && strcmp(then, "raise") == 0) {
-        raise(SIGSEGV);
-        return 5;
     }
     return 0;
 }
