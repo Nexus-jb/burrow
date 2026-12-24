@@ -1,0 +1,78 @@
+{"app_name":"SpringBoard","timestamp":"2026-11-17 21:00:00.00 -0500","bug_type":"309","os_version":"iPhone OS 16.3.1 (20D67)","name":"SpringBoard","incident_id":"22222222-0000-0000-0000-000000000091","slice_uuid":"00000000-0000-0000-0000-000000000100","bundleID":"com.apple.springboard"}
+{
+  "procName": "SpringBoard",
+  "procPath": "/System/Library/CoreServices/SpringBoard.app/SpringBoard",
+  "pid": 4321,
+  "captureTime": "2026-11-17 21:00:00.0000 -0500",
+  "exception": {
+    "codes": "0x0000000000000000, 0x0000000000000000",
+    "rawCodes": [
+      0,
+      0
+    ],
+    "type": "EXC_CRASH",
+    "signal": "SIGSEGV"
+  },
+  "faultingThread": 0,
+  "threads": [
+    {
+      "triggered": true,
+      "frames": [
+        {
+          "imageOffset": 20904,
+          "symbol": "__kill",
+          "symbolLocation": 8,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 256,
+          "imageIndex": 1
+        },
+        {
+          "imageOffset": 512,
+          "imageIndex": 0
+        }
+      ]
+    }
+  ],
+  "usedImages": [
+    {
+      "source": "P",
+      "arch": "arm64e",
+      "base": 4295000064,
+      "size": 65536,
+      "uuid": "00000000-0000-0000-0000-000000000100",
+      "path": "/System/Library/CoreServices/SpringBoard.app/SpringBoard",
+      "name": "SpringBoard"
+    },
+    {
+      "source": "P",
+      "arch": "arm64e",
+      "base": 4295065600,
+      "size": 65536,
+      "uuid": "00000000-0000-0000-0000-000000000101",
+      "path": "/System/Library/PrivateFrameworks/UIKitCore.framework/UIKitCore",
+      "name": "UIKitCore"
+    },
+    {
+      "source": "P",
+      "arch": "arm64e",
+      "base": 4295131136,
+      "size": 65536,
+      "uuid": "00000000-0000-0000-0000-000000000102",
+      "path": "/usr/lib/system/libsystem_kernel.dylib",
+      "name": "libsystem_kernel.dylib"
+    }
+  ],
+  "bundleInfo": {
+    "CFBundleIdentifier": "com.apple.springboard"
+  },
+  "termination": {
+    "flags": 0,
+    "code": 11,
+    "namespace": "SIGNAL",
+    "indicator": "Segmentation fault: 11",
+    "byProc": "SpringBoard",
+    "byPid": 4321
+  }
+}

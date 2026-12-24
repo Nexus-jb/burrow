@@ -66,7 +66,7 @@
     "code": 11,
     "namespace": "SIGNAL",
     "indicator": "Segmentation fault: 11",
-    "byProc": "PowerSelector",
+    "byProc": "killall",
     "byPid": 1234
   }
 }

@@ -224,17 +224,21 @@ the marker away too.
 Tools that offer a Safe Mode, such as buttons in Control Center, rely on
 ElleKit's safe mode, and Burrow keeps it in SpringBoard:
 
-- SpringBoard sent SIGSEGV by another process, as `killall -SEGV
-  SpringBoard` does, is a request for safe mode, not a crash. The kernel
-  tells a handler in SpringBoard nothing of who sent a SIGSEGV, but the
-  crash report does: EXC_CRASH (SIGSEGV), with the sender in its
-  termination (`byProc`, `byPid`). So burrowd reads the request from the
+- SpringBoard sent SIGSEGV on purpose is a request for safe mode, not a
+  crash: by another process, as `killall -SEGV SpringBoard` does, or by
+  SpringBoard itself with `kill()`, as a Safe Mode button in Control
+  Center does, since Control Center's modules run inside SpringBoard. The
+  kernel tells a handler in SpringBoard nothing of who sent a SIGSEGV, but
+  the crash report does: EXC_CRASH (SIGSEGV), with the sender in its
+  termination (`byProc`, `byPid`) and, when SpringBoard sent it, `__kill`
+  on top of the crashed thread. So burrowd reads the request from the
   report, neither logs it nor counts it for Safe Mode or the guard, makes
-  ElleKit's file `/var/mobile/.eksafemode` with the sender's name, and
-  ends SpringBoard with SIGKILL: it came back from the signal with its
-  tweaks before the report was written. A real fault is EXC_BAD_ACCESS,
-  and SIGSEGV that SpringBoard raised itself names SpringBoard; both stay
-  crashes.
+  ElleKit's file `/var/mobile/.eksafemode` with who sent it, and ends
+  SpringBoard with SIGKILL: it came back from the signal with its tweaks
+  before the report was written. A real fault is EXC_BAD_ACCESS, and a
+  crash reporter that catches a fault and raises the signal again does so
+  from a signal handler, `_sigtramp` on the stack, with `raise()`; both
+  stay crashes.
 - While the file is there, the loader loads no tweaks into SpringBoard, and
   tweaks still load into every other process. The file is ElleKit's own, so
   tools that make or remove it work with Burrow too.

@@ -11,7 +11,7 @@
 // restarts SpringBoard so it runs without them.
 //
 // SpringBoard's safe mode, as ElleKit has it (src/loader.c): when a crash
-// report shows SpringBoard sent SIGSEGV by another process, as a Safe Mode
+// report shows SpringBoard was sent SIGSEGV on purpose, as a Safe Mode
 // button does, burrowd makes ElleKit's file and restarts SpringBoard; when
 // SpringBoard starts in safe mode, burrowd says so on the screen, with Exit
 // Safe Mode, as ElleKit's own alert does.
@@ -160,11 +160,10 @@ int main(void) {
                 // A Safe Mode button or killall -SEGV SpringBoard: SpringBoard
                 // came back from the signal with its tweaks before the report
                 // was written, so it starts again, in safe mode.
-                NSString *sender = service.springBoardSafeModeRequest;
-                if (sender) {
+                NSString *why = service.springBoardSafeModeRequest;
+                if (why) {
                     [service resetSpringBoardSafeModeRequest];
                     NSError *error = nil;
-                    NSString *why = [NSString stringWithFormat:@"SpringBoard was sent SIGSEGV by %@", sender];
                     if (BurrowEnterSpringBoardSafeMode(BurrowSpringBoardSafeModePath, BurrowSpringBoardPath, why,
                                                        &error)) {
                         os_log(OS_LOG_DEFAULT, "burrowd: %{public}@; SpringBoard restarts in safe mode", why);

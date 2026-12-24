@@ -310,12 +310,26 @@ static NSUUID *uuid_value(NSDictionary *dictionary, NSString *key) {
     // EXC_BAD_ACCESS.
     BOOL sent = [self.exceptionType isEqualToString:@"EXC_CRASH"] && [self.signalName isEqualToString:@"SIGSEGV"] &&
                 [self.terminationNamespace isEqualToString:@"SIGNAL"];
-    // By another process: one that raises the signal itself, as a crash
-    // reporter does after a fault, names itself.
-    BOOL another = self.terminatingPID ? !self.pid || ![self.terminatingPID isEqualToNumber:self.pid]
-                                       : self.terminatingProcess.length &&
-                                             ![self.terminatingProcess isEqualToString:self.processName];
-    return springBoard && sent && another;
+    BOOL itself = self.terminatingPID ? self.pid && [self.terminatingPID isEqualToNumber:self.pid]
+                                      : [self.terminatingProcess isEqualToString:self.processName];
+    BOOL another = !itself && (self.terminatingPID || self.terminatingProcess.length);
+    return springBoard && sent && (another || (itself && [self killedItself]));
+}
+
+// The crashed thread called kill() itself, with no signal handler beneath:
+// a crash reporter that catches a fault and raises the signal again runs in
+// a handler, so _sigtramp is on its stack, and raise() is pthread_kill.
+- (BOOL)killedItself {
+    BurrowCrashFrame *top = self.crashedThreadFrames.firstObject;
+    if (![top.symbol isEqualToString:@"__kill"] || ![top.image.name isEqualToString:@"libsystem_kernel.dylib"]) {
+        return NO;
+    }
+    for (BurrowCrashFrame *frame in self.crashedThreadFrames) {
+        if ([frame.symbol isEqualToString:@"_sigtramp"]) {
+            return NO;
+        }
+    }
+    return YES;
 }
 
 // "<RBSTerminateContext| domain:10 code:0x2BAD45EC explanation:Process

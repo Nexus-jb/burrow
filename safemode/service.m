@@ -262,8 +262,11 @@ static BOOL from_burrows_tests(BurrowCrashReport *report) {
             }
             if (report.isSpringBoardSafeModeRequest) {
                 if (fresh) {
+                    NSString *sender = report.terminatingProcess.length ? report.terminatingProcess : @"another process";
                     _springBoardSafeModeRequest =
-                        report.terminatingProcess.length ? report.terminatingProcess : @"another process";
+                        [sender isEqualToString:report.processName]
+                            ? @"SpringBoard sent itself SIGSEGV, as a Safe Mode button in Control Center does"
+                            : [NSString stringWithFormat:@"SpringBoard was sent SIGSEGV by %@", sender];
                 }
                 continue;
             }
