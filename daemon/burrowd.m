@@ -27,26 +27,23 @@
 #include <os/log.h>
 #include <unistd.h>
 
-// CFUserNotification is in iOS's CoreFoundation; its header is in the macOS
-// SDK only.
-#if __has_include(<CoreFoundation/CFUserNotification.h>)
-#include <CoreFoundation/CFUserNotification.h>
-#else
-typedef struct __CFUserNotification *CFUserNotificationRef;
-CF_EXPORT CFUserNotificationRef CFUserNotificationCreate(CFAllocatorRef allocator, CFTimeInterval timeout,
-                                                         CFOptionFlags flags, SInt32 *error,
-                                                         CFDictionaryRef dictionary);
-CF_EXPORT SInt32 CFUserNotificationReceiveResponse(CFUserNotificationRef notification, CFTimeInterval timeout,
-                                                   CFOptionFlags *response);
-CF_EXPORT const CFStringRef kCFUserNotificationAlertHeaderKey;
-CF_EXPORT const CFStringRef kCFUserNotificationAlertMessageKey;
-CF_EXPORT const CFStringRef kCFUserNotificationDefaultButtonTitleKey;
-CF_EXPORT const CFStringRef kCFUserNotificationAlternateButtonTitleKey;
-enum {
-    kCFUserNotificationNoteAlertLevel = 1,
-    kCFUserNotificationDefaultResponse = 0,
-};
-#endif
+// CFUserNotification is in iOS's CoreFoundation, which SpringBoard shows,
+// but the iOS SDK marks it unavailable, so burrowd names the symbols itself.
+typedef struct __CFUserNotification *BurrowUserNotificationRef;
+extern BurrowUserNotificationRef BurrowUserNotificationCreate(CFAllocatorRef allocator, CFTimeInterval timeout,
+                                                              CFOptionFlags flags, SInt32 *error,
+                                                              CFDictionaryRef dictionary)
+    __asm__("_CFUserNotificationCreate");
+extern SInt32 BurrowUserNotificationReceiveResponse(BurrowUserNotificationRef notification, CFTimeInterval timeout,
+                                                    CFOptionFlags *response)
+    __asm__("_CFUserNotificationReceiveResponse");
+extern const CFStringRef BurrowAlertHeaderKey __asm__("_kCFUserNotificationAlertHeaderKey");
+extern const CFStringRef BurrowAlertMessageKey __asm__("_kCFUserNotificationAlertMessageKey");
+extern const CFStringRef BurrowDefaultButtonTitleKey __asm__("_kCFUserNotificationDefaultButtonTitleKey");
+extern const CFStringRef BurrowAlternateButtonTitleKey __asm__("_kCFUserNotificationAlternateButtonTitleKey");
+// The values CFUserNotification.h gives them.
+static const CFOptionFlags BurrowNoteAlertLevel = 1;
+static const CFOptionFlags BurrowDefaultResponse = 0;
 
 // How long to wait after a directory changes: the system writes a report
 // in more than one step.
@@ -71,27 +68,26 @@ static void ShowSpringBoardSafeModeAlert(dispatch_queue_t queue) {
                    dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         @autoreleasepool {
             NSDictionary *contents = @{
-                (__bridge NSString *)kCFUserNotificationAlertHeaderKey : @"Safe Mode",
-                (__bridge NSString *)kCFUserNotificationAlertMessageKey :
+                (__bridge NSString *)BurrowAlertHeaderKey : @"Safe Mode",
+                (__bridge NSString *)BurrowAlertMessageKey :
                     @"SpringBoard started without tweaks because it was asked to enter Safe Mode. Tweaks still load "
                     @"into apps. Exit Safe Mode to restart SpringBoard with its tweaks.",
-                (__bridge NSString *)kCFUserNotificationDefaultButtonTitleKey : @"Exit Safe Mode",
-                (__bridge NSString *)kCFUserNotificationAlternateButtonTitleKey : @"Dismiss",
+                (__bridge NSString *)BurrowDefaultButtonTitleKey : @"Exit Safe Mode",
+                (__bridge NSString *)BurrowAlternateButtonTitleKey : @"Dismiss",
             };
             SInt32 error = 0;
-            CFUserNotificationRef alert = CFUserNotificationCreate(kCFAllocatorDefault, 0,
-                                                                  kCFUserNotificationNoteAlertLevel, &error,
-                                                                  (__bridge CFDictionaryRef)contents);
+            BurrowUserNotificationRef alert = BurrowUserNotificationCreate(kCFAllocatorDefault, 0, BurrowNoteAlertLevel,
+                                                                           &error, (__bridge CFDictionaryRef)contents);
             CFOptionFlags response = 1;
             if (alert) {
-                CFUserNotificationReceiveResponse(alert, 0, &response);
+                BurrowUserNotificationReceiveResponse(alert, 0, &response);
                 CFRelease(alert);
             } else {
                 os_log_error(OS_LOG_DEFAULT, "burrowd: cannot show the safe mode alert (%d)", (int)error);
             }
             dispatch_async(queue, ^{
                 showing = NO;
-                if ((response & 3) == kCFUserNotificationDefaultResponse) {
+                if ((response & 3) == BurrowDefaultResponse) {
                     NSError *failure = nil;
                     if (BurrowLeaveSpringBoardSafeMode(BurrowSpringBoardSafeModePath, BurrowSpringBoardPath,
                                                        &failure)) {
