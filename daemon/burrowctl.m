@@ -35,6 +35,8 @@
 //                             managers
 //   burrowctl why NAME|FILE   the newest crash report of the process NAME, or
 //                             the report FILE: what happened, and where
+//   burrowctl report NAME     the whole crash report the crash log keeps as
+//                             NAME, as burrowctl json names it, for sharing
 //   burrowctl resume          turn every tweak back on after the guard turned
 //                             them off, and watch SpringBoard closely again
 //                             (root only)
@@ -787,6 +789,20 @@ static int tweaks_report(BurrowServicePaths *paths) {
     return 0;
 }
 
+// Writes out the whole crash report the crash log keeps as name, so that a
+// package manager can share it.
+static int report_command(BurrowServicePaths *paths, NSString *name) {
+    BurrowCrashAnalyzer *analyzer = [[BurrowCrashAnalyzer alloc] initWithTweakDirectories:@[] jailbreakRoots:@[]];
+    BurrowCrashLog *log = [[BurrowCrashLog alloc] initWithDirectory:paths.crashLogDirectory analyzer:analyzer packages:nil];
+    NSString *path = [log pathOfReportNamed:name];
+    NSData *data = path ? [NSData dataWithContentsOfFile:path] : nil;
+    if (!data) {
+        fprintf(stderr, "burrowctl: the crash log keeps no report named %s\n", name.UTF8String);
+        return 1;
+    }
+    return fwrite(data.bytes, 1, data.length, stdout) == data.length && fflush(stdout) == 0 ? 0 : 1;
+}
+
 static int crashes(BurrowServicePaths *paths, NSUInteger count) {
     NSArray *entries = crash_entries(paths);
     if (!entries.count) {
@@ -1098,6 +1114,9 @@ int main(int argc, char **argv) {
         if ([command isEqualToString:@"why"] && argc == 3) {
             return why(paths, @(argv[2]));
         }
+        if ([command isEqualToString:@"report"] && argc == 3) {
+            return report_command(paths, @(argv[2]));
+        }
         if ([command isEqualToString:@"loaded"] && argc == 3) {
             return loaded(@(argv[2]), paths.tweakDirectories.firstObject);
         }
@@ -1130,7 +1149,7 @@ int main(int argc, char **argv) {
         }
         fprintf(stderr, "usage: burrowctl status | crashes [count] | clear-crashes | events | enable TWEAK [PROCESS] | "
                         "disable TWEAK [PROCESS] | json | check | "
-                        "why NAME|FILE | loaded NAME | tweaks | resume | trial | exit-safe-mode\n");
+                        "why NAME|FILE | report NAME | loaded NAME | tweaks | resume | trial | exit-safe-mode\n");
         return 2;
     }
 }

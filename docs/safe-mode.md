@@ -312,7 +312,10 @@ it does. The ten newest crashes with no suspect come in
 `crashesWithoutSuspect`, in the same form with a null `tweak` and every
 tweak that was loaded in `tweaks`: a package manager shows them, so that
 the person sees every crash Burrow logged, but sends them to no one, since
-no developer is to blame.
+no developer is to blame. Each crash names its kept copy in `report`, a
+file name, and `burrowctl report NAME` writes that whole report out, so
+that the person can share it where they choose: it holds more than a
+package manager sends a developer.
 
 ## Running it
 
@@ -367,6 +370,8 @@ burrowctl why NAME     the newest crash report of the process NAME, among
                        suspect, the tweak Burrow's loader was opening,
                        the images on the stacks that are not Apple's, and
                        the crashed thread
+burrowctl report NAME  the whole crash report the crash log keeps as NAME,
+                       as `report` in burrowctl json names it
 burrowctl tweaks       every tweak: its package, what its filter is for,
                        the running processes it is in (past ten, how many,
                        with the ones its filter names and the latest

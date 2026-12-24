@@ -70,6 +70,10 @@ extern NSString *const BurrowCrashLogIncident;
 // Where the copy of an entry's crash report is.
 - (NSString *)pathOfReportInEntry:(NSDictionary *)entry;
 
+// The kept copy of the crash report an entry names so, or nil: a name no
+// entry holds, or one that is not a plain file name, has none.
+- (nullable NSString *)pathOfReportNamed:(NSString *)name;
+
 + (NSString *)describeEntry:(NSDictionary *)entry;
 
 @end

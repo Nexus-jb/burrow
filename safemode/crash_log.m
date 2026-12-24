@@ -58,6 +58,19 @@ static NSError *crash_log_error(NSString *description) {
     return [self.reportsDirectory stringByAppendingPathComponent:name.lastPathComponent];
 }
 
+- (NSString *)pathOfReportNamed:(NSString *)name {
+    if (name.length == 0 || [name containsString:@"/"] || [name hasPrefix:@"."]) {
+        return nil;
+    }
+    for (NSDictionary *entry in [self entries]) {
+        if ([entry[BurrowCrashLogReport] isEqual:name]) {
+            NSString *path = [self.reportsDirectory stringByAppendingPathComponent:name];
+            return [[NSFileManager defaultManager] fileExistsAtPath:path] ? path : nil;
+        }
+    }
+    return nil;
+}
+
 // Takes the log's lock, which burrowd and burrowctl take too: the file
 // descriptor to close, or -1.
 - (int)lock:(NSError **)error {

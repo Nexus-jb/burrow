@@ -79,6 +79,8 @@ NSDictionary *BurrowCrashJSONEntry(NSDictionary *entry, BurrowCrashReport *repor
 
     return @{
         @"incident" : json_string(entry[BurrowCrashLogIncident]),
+        // The kept copy's file name, for burrowctl report.
+        @"report" : json_string(entry[BurrowCrashLogReport]),
         @"date" : json_date(entry[BurrowCrashLogDate]),
         @"process" : json_string(entry[BurrowCrashLogProcess]),
         @"bundleIdentifier" : json_string(entry[BurrowCrashLogBundleIdentifier]),
