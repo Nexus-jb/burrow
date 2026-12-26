@@ -1,7 +1,7 @@
 # Working on Burrow
 
 Burrow is an open-source tweak injection platform for jailbroken iOS, licensed
-under Apache-2.0. Codling (github.com/Nexus-jb/codling) is the package manager
+under Apache-2.0. Codling (github.com/codling-app/codling) is the package manager
 that installs it and shows its Safe Mode and crash reports.
 
 ## Rules

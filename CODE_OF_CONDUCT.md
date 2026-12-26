@@ -20,4 +20,4 @@ it.
 
 Maintainers may remove comments, commits or other contributions that break
 these rules, and may block people who do so repeatedly. To report a problem,
-contact the maintainers privately through the Nexus-jb organization on GitHub.
+contact the maintainers privately through the codling-app organization on GitHub.

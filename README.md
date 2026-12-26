@@ -44,7 +44,7 @@ works on real devices.
   -SEGV SpringBoard`, restarts SpringBoard without tweaks, with an alert to
   leave it, as with ElleKit.
 - **Crash attribution.** Burrow records which tweak was involved in a crash, so
-  that [Codling](https://github.com/Nexus-jb/codling) can send the report to the
+  that [Codling](https://github.com/codling-app/codling) can send the report to the
   tweak's developer, only with your consent.
 - **A small footprint.** The core is written in C and ARM64 assembly, so no
   extra language runtime is loaded into every process.
@@ -121,7 +121,7 @@ make ios-tests-package PACKAGE_VERSION=0.0.0~dev.1
 Every CI run builds two packages for a jailbroken device, each for rootless
 jailbreaks (`iphoneos-arm64`) and for RootHide (`iphoneos-arm64e`). The
 release candidates are on the
-[Releases](https://github.com/Nexus-jb/burrow/releases) page.
+[Releases](https://github.com/codling-app/burrow/releases) page.
 
 - `com.nexusjb.burrow`, Burrow itself. It replaces ElleKit: it provides
   `mobilesubstrate` and `org.coolstar.libhooker`, conflicts with ElleKit, and

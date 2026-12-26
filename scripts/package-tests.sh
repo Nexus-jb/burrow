@@ -338,7 +338,7 @@ Architecture: $architecture
 Section: Development
 Maintainer: Ultra Team
 Author: Ultra Team
-Homepage: https://github.com/Nexus-jb/burrow
+Homepage: https://github.com/codling-app/burrow
 Description: Test programs for the Burrow hooking engine
  For testing Burrow on a device. Run burrow-tests in a terminal to check
  that Burrow can hook functions on this device.
