@@ -2,6 +2,8 @@
 
 A modern, open-source tweak injection platform for jailbroken iOS.
 
+**Website:** [codling.app](https://codling.app)
+
 > **Status: release candidates.** Version 0.1.0 release candidates run on the
 > devices listed under [Supported jailbreaks](#supported-jailbreaks). Version
 > 1.0 will follow a closed and a public beta.
@@ -12,6 +14,10 @@ tweaks already use: tweaks built against the Cydia Substrate or libhooker APIs
 should run on Burrow without being rebuilt. Its package takes ElleKit's
 place: installing Burrow removes ElleKit and keeps your tweaks, and
 installing ElleKit again removes Burrow.
+
+Burrow and Codling are funded by [Ultra Team](https://x.com/nexusrepo). No
+donations, no ads, no tracking. Ultra Team is committed to maintaining them for
+at least ten years.
 
 ## What Burrow is built to do
 
