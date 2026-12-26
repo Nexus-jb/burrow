@@ -823,11 +823,18 @@ static void write_reason(const char *reason) {
 // kill() has, the exception state says svc. So svc there means the signal
 // was sent, never a fault. kill() is a Safe Mode button inside SpringBoard,
 // pthread_kill() is raise(), as a crash reporter uses after it caught a
-// fault, and anything else came from another process. A signal sent while
-// the thread ran its own code has an older exception state and is taken
-// for a fault: returning from the handler then ignores it.
+// fault, and anything else came from another process.
+//
+// A signal sent while the thread ran its own code has an older exception
+// state, as a Safe Mode button in Control Center found on iOS 16.3.1: the
+// kernel gave its kill() to another thread, whose exception state named a
+// page fault. The signal information tells it apart: the kernel marks a
+// fault on an address that is not mapped or not allowed, as every SIGSEGV
+// fault is, SEGV_MAPERR or SEGV_ACCERR, and a signal sent with kill()
+// neither (XNU's sendsig() takes the code from the fault). It is a request
+// too, from SpringBoard itself or another process, which the kernel does
+// not say for SIGSEGV.
 static void safe_mode_request(int signal_number, siginfo_t *info, void *context) {
-    (void)info;
     sigaction(SIGSEGV, &before_request, NULL);
 #if defined(__arm64__)
     const ucontext_t *state = context;
@@ -852,6 +859,11 @@ static void safe_mode_request(int signal_number, siginfo_t *info, void *context)
 #else
     (void)context;
 #endif
+    if (info && info->si_code != SEGV_MAPERR && info->si_code != SEGV_ACCERR) {
+        write_reason("SpringBoard was sent SIGSEGV on purpose, as a Safe Mode button does\n");
+        kill(getpid(), SIGKILL);
+        _exit(1);
+    }
     // A fault: the instruction runs again and faults as before.
     (void)signal_number;
 }

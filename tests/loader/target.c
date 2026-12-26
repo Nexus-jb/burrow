@@ -19,11 +19,17 @@
 // For the tests of SpringBoard's safe mode, BURROW_TEST_THEN says what it
 // does after it prints: wait waits for a signal, kill-itself sends itself
 // SIGSEGV with kill(), as a Safe Mode button does, raise-itself with
-// raise(), and fault reads from an address that is not mapped.
+// raise(), fault reads from an address that is not mapped, and
+// kill-from-thread sends itself SIGSEGV with kill() from another thread,
+// which blocks it, so that the kernel gives it to the main thread while it
+// runs its own code after a page fault, as on iOS 16.3.1.
 
 #include <dlfcn.h>
+#include <mach/mach_time.h>
 #include <objc/runtime.h>
+#include <pthread.h>
 #include <signal.h>
+#include <sys/mman.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -38,6 +44,37 @@ __attribute__((visibility("default"))) void burrow_loader_record(const char *nam
 void burrow_loader_record(const char *name) {
     size_t used = strlen(loaded);
     snprintf(loaded + used, sizeof loaded - used, "%s%s", used ? " " : "", name);
+}
+
+// The other thread of kill-from-thread: it blocks SIGSEGV, so that the
+// kernel cannot give it the signal, and sends it once the main thread
+// spins.
+static void *send_from_thread(void *unused) {
+    (void)unused;
+    sigset_t segv;
+    sigemptyset(&segv);
+    sigaddset(&segv, SIGSEGV);
+    pthread_sigmask(SIG_BLOCK, &segv, NULL);
+    usleep(300000);
+    kill(getpid(), SIGSEGV);
+    return NULL;
+}
+
+// The main thread of kill-from-thread: a page fault, then its own code
+// only, with no system call, for five seconds at most.
+static int spin_after_page_fault(void) {
+    volatile char *page = mmap(NULL, 16384, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+    pthread_t sender;
+    if (page == MAP_FAILED || pthread_create(&sender, NULL, send_from_thread, NULL) != 0) {
+        return 5;
+    }
+    mach_timebase_info_data_t timebase;
+    mach_timebase_info(&timebase);
+    uint64_t limit = mach_absolute_time() + 5000000000ull * timebase.denom / timebase.numer;
+    page[0] = 1;
+    while (mach_absolute_time() < limit) {
+    }
+    return 3;
 }
 
 int main(int argc, char **argv) {
@@ -83,6 +120,8 @@ int main(int argc, char **argv) {
     } else if (then && strcmp(then, "fault") == 0) {
         volatile int *nowhere = (volatile int *)(uintptr_t)16;
         return *nowhere;
+    } else if (then && strcmp(then, "kill-from-thread") == 0) {
+        return spin_after_page_fault();
     }
     if (then && strcmp(then, "wait") == 0) {
         for (;;) {

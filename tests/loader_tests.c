@@ -418,6 +418,16 @@ static void test_springboard_safe_mode(const char *loader, const char *plain, co
     check(reason_is(file, "SpringBoard sent itself SIGSEGV, as a Safe Mode button in Control Center does\n"),
           "kill() of SIGSEGV did not make the safe mode file");
     unlink(file);
+    // kill() from another thread reaches the main thread while it runs its
+    // own code, as a Safe Mode button's did on iOS 16.3.1: the exception
+    // state says nothing of a system call, and the signal information says
+    // it was no fault.
+    status = signal_target(plain, loader, "kill-from-thread", 0, output, sizeof output, &exited);
+    check(ended_by(status, SIGKILL), "kill() reaching a thread in its own code did not end SpringBoard for safe mode");
+    check(reason_is(file, "SpringBoard was sent SIGSEGV on purpose, as a Safe Mode button does\n") ||
+              reason_is(file, "SpringBoard was sent SIGSEGV by another process\n"),
+          "kill() reaching a thread in its own code did not make the safe mode file");
+    unlink(file);
 
     // A fault, and raise() after one, end it as before and make no file.
     status = signal_target(plain, loader, "fault", 0, output, sizeof output, &exited);

@@ -241,8 +241,14 @@ ElleKit's safe mode, and Burrow keeps it in SpringBoard:
   Mode button, pthread_kill() is raise(), as a crash reporter uses after it
   caught a fault, and any other call means another process sent it. A
   fault and raise() go back to what SIGSEGV did before, and end
-  SpringBoard as without Burrow. A request that arrives while the thread
-  runs its own code looks like a fault and is ignored. Dopamine's
+  SpringBoard as without Burrow. A request can also arrive while a thread
+  runs its own code, with an older exception state: on iOS 16.3.1 the
+  kernel gave a Control Center button's `kill()` to another thread, whose
+  state named a page fault. The signal information sorts these out: every
+  SIGSEGV fault, on an address that is not mapped or not allowed, comes
+  marked `SEGV_MAPERR` or `SEGV_ACCERR`, and a signal sent with `kill()`
+  is neither, so it is taken as a request, from SpringBoard or another
+  process, which the kernel does not say for SIGSEGV. Dopamine's
   systemhook closes the loader as soon as it has run, and dyld then
   unloads it, so in SpringBoard the loader keeps itself loaded before it
   catches a signal; a handler left in an unloaded loader would crash
