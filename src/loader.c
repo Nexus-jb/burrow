@@ -33,6 +33,7 @@
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <dirent.h>
+#include <dispatch/dispatch.h>
 #include <dlfcn.h>
 #include <libkern/OSByteOrder.h>
 #include <errno.h>
@@ -799,6 +800,74 @@ enum {
     EXCEPTION_CLASS_SVC64 = 0x15,
 };
 
+// A trial build's record of each SIGSEGV that reaches SpringBoard's
+// handler, to find what a Safe Mode button sends on iOS 16. Only calls
+// that are safe in a signal handler.
+#define SIGNAL_RECORD "/var/mobile/Library/Logs/burrow-safe-mode-trial.log"
+
+static void record_text(int fd, const char *text) {
+    size_t length = strlen(text);
+    while (length > 0) {
+        ssize_t written = write(fd, text, length);
+        if (written <= 0) {
+            return;
+        }
+        text += written;
+        length -= (size_t)written;
+    }
+}
+
+static void record_number(int fd, const char *name, uint64_t value) {
+    char text[40];
+    size_t used = 0;
+    text[used++] = ' ';
+    for (const char *c = name; *c && used < 16; c++) {
+        text[used++] = *c;
+    }
+    text[used++] = '=';
+    text[used++] = '0';
+    text[used++] = 'x';
+    char digits[16];
+    int count = 0;
+    do {
+        digits[count++] = "0123456789abcdef"[value & 0xf];
+        value >>= 4;
+    } while (value && count < 16);
+    while (count > 0) {
+        text[used++] = digits[--count];
+    }
+    text[used] = '\0';
+    record_text(fd, text);
+}
+
+static void record_signal(const char *what, siginfo_t *info, void *context) {
+    int fd = open(SIGNAL_RECORD, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
+    if (fd < 0) {
+        return;
+    }
+    record_text(fd, what);
+    record_number(fd, "pid", (uint64_t)getpid());
+    record_number(fd, "main", (uint64_t)pthread_main_np());
+    if (info) {
+        record_number(fd, "code", (uint64_t)(int64_t)info->si_code);
+        record_number(fd, "sender", (uint64_t)(int64_t)info->si_pid);
+        record_number(fd, "addr", (uint64_t)(uintptr_t)info->si_addr);
+    }
+#if defined(__arm64__)
+    const ucontext_t *state = context;
+    if (state && state->uc_mcontext) {
+        record_number(fd, "esr", state->uc_mcontext->__es.__esr);
+        record_number(fd, "far", state->uc_mcontext->__es.__far);
+        record_number(fd, "x16", state->uc_mcontext->__ss.__x[16]);
+        record_number(fd, "pc", (uint64_t)__darwin_arm_thread_state64_get_pc(state->uc_mcontext->__ss));
+    }
+#else
+    (void)context;
+#endif
+    record_text(fd, "\n");
+    close(fd);
+}
+
 static void write_reason(const char *reason) {
     int fd = open(safe_mode_file, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
     if (fd >= 0) {
@@ -835,6 +904,7 @@ static void write_reason(const char *reason) {
 // too, from SpringBoard itself or another process, which the kernel does
 // not say for SIGSEGV.
 static void safe_mode_request(int signal_number, siginfo_t *info, void *context) {
+    record_signal("SIGSEGV", info, context);
     sigaction(SIGSEGV, &before_request, NULL);
 #if defined(__arm64__)
     const ucontext_t *state = context;
@@ -881,6 +951,24 @@ static bool keep_loaded(void) {
     return dlopen(info.dli_fname, RTLD_NOW | RTLD_NOLOAD | RTLD_NODELETE) != NULL;
 }
 
+// Whether the handler is still the loader's later on, or a tweak replaced
+// it.
+static void record_handler(void *when) {
+    struct sigaction now;
+    if (sigaction(SIGSEGV, NULL, &now) != 0) {
+        return;
+    }
+    int fd = open(SIGNAL_RECORD, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
+    if (fd >= 0) {
+        record_text(fd, now.sa_sigaction == safe_mode_request ? "handler ours" : "handler other");
+        record_number(fd, "after", (uint64_t)(uintptr_t)when);
+        record_number(fd, "pid", (uint64_t)getpid());
+        record_number(fd, "now", (uint64_t)(uintptr_t)now.sa_sigaction);
+        record_text(fd, "\n");
+        close(fd);
+    }
+}
+
 static void catch_safe_mode_requests(void) {
     struct sigaction action;
     memset(&action, 0, sizeof action);
@@ -888,6 +976,19 @@ static void catch_safe_mode_requests(void) {
     action.sa_flags = SA_SIGINFO;
     sigemptyset(&action.sa_mask);
     sigaction(SIGSEGV, &action, &before_request);
+    int fd = open(SIGNAL_RECORD, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
+    if (fd >= 0) {
+        record_text(fd, "caught");
+        record_number(fd, "pid", (uint64_t)getpid());
+        record_number(fd, "before", (uint64_t)(uintptr_t)before_request.sa_sigaction);
+        record_number(fd, "flags", (uint64_t)before_request.sa_flags);
+        record_text(fd, "\n");
+        close(fd);
+    }
+    dispatch_after_f(dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_SEC), dispatch_get_global_queue(0, 0),
+                     (void *)(uintptr_t)20, record_handler);
+    dispatch_after_f(dispatch_time(DISPATCH_TIME_NOW, 90 * NSEC_PER_SEC), dispatch_get_global_queue(0, 0),
+                     (void *)(uintptr_t)90, record_handler);
 }
 
 // Whether this process is the program at path. The names are compared
