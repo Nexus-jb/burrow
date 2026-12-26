@@ -127,7 +127,7 @@ Conflicts: ellekit, mobilesubstrate, org.coolstar.libhooker, com.ex.substitute, 
 Replaces: ellekit, mobilesubstrate, org.coolstar.libhooker, com.ex.libsubstitute
 Maintainer: Ultra Team
 Author: Ultra Team
-Homepage: https://github.com/Nexus-jb/burrow
+Homepage: https://github.com/codling-app/burrow
 Description: Tweak injection platform
  Burrow loads tweaks and hooks for them in place of ElleKit, with code of
  its own. It keeps a crash log of every crash with tweaks loaded and names

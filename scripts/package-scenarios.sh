@@ -63,7 +63,7 @@ Section: Development
 Maintainer: Ultra Team
 Author: Ultra Team
 Depends: com.nexusjb.burrow-tests
-Homepage: https://github.com/Nexus-jb/burrow
+Homepage: https://github.com/codling-app/burrow
 Description: A test tweak for Burrow's scenario benchmark
  $tweaks, which crash only in the scenario programs of burrow-tests, on
  purpose. Installed by "burrow-tests scenarios" and removed by
